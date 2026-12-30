@@ -1,0 +1,8 @@
+namespace phot
+
+pub fn spring_force(x: f64, v: f64) -> f64 { 0.0 - 20.0 * x - 3.5 * v }
+
+@export("tick")
+pub fn tick(x: f64, v: f64) -> f64 { spring_force(x, v) }
+
+pub fn main() -> u8 { 0 }

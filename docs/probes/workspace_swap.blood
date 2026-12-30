@@ -1,0 +1,62 @@
+namespace pui
+
+/// A workspace is data. Claude edits this value; `draw` never changes.
+@derive(std.Json, Eq, Show)
+pub struct Panel { id: str, kind: str, title: str, weight: u64, children: Vec<Panel> }
+
+@derive(Copy, Eq)
+pub enum Msg { Interrupt }
+
+pub struct State { root: Panel, hits: u64 = 0 }
+
+fn node(p: Panel, mut v: ui.View<Msg>) {
+    if p.kind == "row" {
+        v.row(p.id, ui.Box { h: .Fill, gap: 8.0 }) { mut v => for c in p.children { node(c, mut v) } }
+    } else if p.kind == "col" {
+        v.col(p.id, ui.Box { h: .Fill, gap: 8.0 }) { mut v => for c in p.children { node(c, mut v) } }
+    } else {
+        let w: ui.Sizing = if p.weight == 0 { .Fill } else { .Fixed(p.weight.to_f32()) }
+        v.col(p.id, ui.Box { w: w, h: .Fill }) { mut v =>
+            v.label(p.title)
+            if p.kind == "chat" { v.button("stop", "Stop", .Interrupt) }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) { node(s.root, mut v) }
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Interrupt => s.hits += 1 }
+    move cmds
+}
+
+pub fn main() -> u8 { 0 }
+
+const BEFORE: str = r#"{"id":"root","kind":"row","title":"","weight":0,"children":[{"id":"chat","kind":"chat","title":"Conversation","weight":0,"children":[]},{"id":"game","kind":"preview","title":"Game","weight":0,"children":[]}]}"#
+const AFTER: str = r#"{"id":"root","kind":"row","title":"","weight":0,"children":[{"id":"main","kind":"col","title":"","weight":0,"children":[{"id":"game","kind":"preview","title":"Game","weight":0,"children":[]},{"id":"chat","kind":"chat","title":"Conversation","weight":0,"children":[]}]},{"id":"perf","kind":"metrics","title":"Performance","weight":240,"children":[]}]}"#
+
+test "a JSON edit rearranges a running workspace" {
+    let s = State { root: std.json.decode<Panel>(BEFORE)? }
+    let w = ui.Scene.open<Msg>(64, 1200.0, 800.0)
+    w.prefer(.Instant)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let root = ui.key("root")
+    let .Some(g0) = w.rect_of(root.child("game")) else { assert false; return }
+    let .Some(c0) = w.rect_of(root.child("chat")) else { assert false; return }
+    assert g0.x > c0.x && g0.h > 700.0
+    w.input_with(mut s, .Activate { id: root.child("chat").child("stop") }, draw, on)
+    assert s.hits == 1
+
+    s.root = std.json.decode<Panel>(AFTER)?
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let m = root.child("main")
+    let .Some(g) = w.rect_of(m.child("game")) else { assert false; return }
+    let .Some(c) = w.rect_of(m.child("chat")) else { assert false; return }
+    let .Some(p) = w.rect_of(root.child("perf")) else { assert false; return }
+    assert g.y < c.y && g.w > 900.0
+    assert p.x > g.x && p.w == 240.0
+    // Application state and the message route survive the rearrangement.
+    w.input_with(mut s, .Activate { id: m.child("chat").child("stop") }, draw, on)
+    assert s.hits == 2
+}

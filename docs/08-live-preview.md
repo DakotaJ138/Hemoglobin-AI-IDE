@@ -1,0 +1,60 @@
+# 08. Live preview and runtime modification
+
+Previews run in separate processes. A crash in the user's game cannot take down the conversation.
+
+## Use the fastest method that works
+
+| Level | Change | How | Expected feel | Status |
+|---|---|---|---|---|
+| 1 | A value, such as spring stiffness | `engine_set` on the live object | Instant | Design |
+| 2 | Scene, asset, script, web page | Reload that item | Under a second | Design |
+| 3 | Code | Rebuild, start new process, restore saved state, swap | About build time plus start | Rebuild part **Verified**: 0.13 to 0.14 s for a tiny module on Linux |
+| 4 | Data structure changed so state cannot carry over | Restart the preview and say so | Seconds | Design |
+
+Claude picks the level; the panel shows which was used. Values changed live are marked **not saved** until written to source. Otherwise a good tuning session would vanish at the next build.
+
+## Why process swap and not in-place reload
+
+Blood has a built-in hot reload system, but its host option works on Linux and macOS only (**Documented**). On Windows we swap processes:
+
+1. Build the new version while the old one keeps running.
+2. If the build fails, keep the old one and show the error.
+3. Ask the old process to save its state as versioned JSON.
+4. Start the new process hidden, restore the state, and wait for its first frame.
+5. Swap the panel. End the old process.
+
+This works for any language or engine. Loading a rebuilt library into a running program also worked on Linux (**Verified**) and is worth testing on Windows for large projects.
+
+## Showing it in the workspace
+
+| Method | Good for | Condition |
+|---|---|---|
+| **A. Structured scene.** The engine sends shapes and values, Shell draws them | 2D games, diagrams, physics, CAD outlines, force views | Uses only parts already tested. **MVP choice** |
+| **B. Shared images.** The engine draws, Shell shows the picture | 3D, arbitrary graphics | Blood has a route for outside pixels on Windows (seen in source). Speed unknown |
+| **C. Embedded window.** The preview's own window sits inside a panel | Existing desktop apps, web pages | Needs a Windows layer; hard to clip or cover with other panels |
+| **D. Separate window** beside the workspace | Fallback | Always possible |
+
+For B, plain copying of 1920x1080 at 60 frames is about 500 MB per second (1920 × 1080 × 4 bytes × 60). That may be acceptable but needs measuring. Sharing GPU textures avoids it at the cost of more Windows-specific code. Phase 0 measures this.
+
+## How Claude sees the result
+
+Pictures alone are weak evidence. Claude gets three views:
+
+1. **State:** exact object values from the engine.
+2. **Measurements over time:** for example, wheel force for the last 5 seconds, summarized.
+3. **Image:** `preview_look` returns a PNG. Blood saved correct window images without a display in our test (**Verified** on Linux).
+
+## By type of project
+
+| Project | Preview | First available |
+|---|---|---|
+| 2D game or simulation | Structured scene | MVP |
+| Build status, tests, logs, metrics | Native panels | MVP |
+| Web app | Real browser window first, WebView2 panel later | After MVP |
+| Desktop app | Separate or embedded window | After MVP |
+| 3D game or scene | Shared images | Engine phase |
+| CAD part | Mesh view with selectable features | Engine phase |
+
+## Time controls
+
+Preview panels offer run, pause, step, restart, speed and "return to this moment", as far as the engine supports each. An engine that is not repeatable says so, and Claude must not claim an exact before-and-after comparison from it.

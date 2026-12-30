@@ -1,0 +1,63 @@
+namespace pshot
+
+/// A workspace is data. Claude edits this value; `draw` never changes.
+@derive(std.Json, Eq, Show)
+pub struct Panel { id: str, kind: str, title: str, weight: u64, children: Vec<Panel> }
+
+@derive(Copy, Eq)
+pub enum Msg { Interrupt }
+
+pub struct State { root: Panel, hits: u64 = 0 }
+
+fn node(p: Panel, mut v: ui.View<Msg>) {
+    if p.kind == "row" {
+        v.row(p.id, ui.Box { h: .Fill, gap: 8.0 }) { mut v => for c in p.children { node(c, mut v) } }
+    } else if p.kind == "col" {
+        v.col(p.id, ui.Box { h: .Fill, gap: 8.0 }) { mut v => for c in p.children { node(c, mut v) } }
+    } else {
+        let w: ui.Sizing = if p.weight == 0 { .Fill } else { .Fixed(p.weight.to_f32()) }
+        let t = ui.Theme.dark()
+        let st = v.style(ui.Style { bg: .Some(t.surface), radius: 10.0, border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(16.0) })
+        v.col(p.id, ui.Box { w: w, h: .Fill, gap: 10.0, style: st }) { mut v =>
+            v.label(p.title)
+            if p.kind == "chat" { v.button("stop", "Stop", .Interrupt) }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) { node(s.root, mut v) }
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Interrupt => s.hits += 1 }
+    move cmds
+}
+
+fn shoot(s: State, mut w: ui.Scene<Msg>, mut sh: ui.Window, path: str) -> bool needs { ui.WindowHost } {
+    let kind = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    sh.screenshot(path)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.open(900.0, 560.0, "workspace", .Dark, ui.SurfaceMode.Headless)
+        if !sh.is_open() { return 2 }
+        let w = ui.Scene.open<Msg>(64, 900.0, 560.0)
+        w.prefer(.Instant)
+        let s = State { root: std.json.decode<Panel>(BEFORE) ?? return 3 }
+        let a = shoot(s, mut w, mut sh, "before.png")
+        let t0 = std.perf.now_ns()
+        s.root = std.json.decode<Panel>(AFTER) ?? return 3
+        w.invalidate()
+        let kind = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let us = (std.perf.now_ns() - t0) / 1000
+        let _ = sh.present_offscreen(mut w, kind, false)
+        let b = sh.screenshot("after.png")
+        std.sys.Stdio.eprintln("shots $a $b; decode + relayout ${us} us")
+        sh.close()
+        0
+    }
+}
+
+const BEFORE: str = r#"{"id":"root","kind":"row","title":"","weight":0,"children":[{"id":"chat","kind":"chat","title":"Conversation","weight":0,"children":[]},{"id":"game","kind":"preview","title":"Game","weight":0,"children":[]}]}"#
+const AFTER: str = r#"{"id":"root","kind":"row","title":"","weight":0,"children":[{"id":"main","kind":"col","title":"","weight":0,"children":[{"id":"game","kind":"preview","title":"Game","weight":0,"children":[]},{"id":"chat","kind":"chat","title":"Conversation","weight":0,"children":[]}]},{"id":"perf","kind":"metrics","title":"Performance","weight":240,"children":[]}]}"#
+

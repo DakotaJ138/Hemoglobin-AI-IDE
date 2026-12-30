@@ -1,0 +1,4 @@
+.hemoglobin/local/
+target/
+*.exe
+*.pdb

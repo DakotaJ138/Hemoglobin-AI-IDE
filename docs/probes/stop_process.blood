@@ -1,0 +1,41 @@
+namespace pex
+
+fn now_ms() -> u64 { std.perf.now_ns() / 1_000_000 }
+
+/// Streams an agent process, then a user "stop" arrives on another task and kills the tree.
+fn run_and_stop() -> (u64, u64) needs { std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
+    let stop = std.sync.Atomic.new(0u64)
+    let seen: u64 = 0
+    let latency: u64 = 0
+    let cmd = std.sys.command("python3")
+    cmd.args = ["-I", "agent.py"]
+    let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    scope {
+        let user = fork {
+            std.tasks.sleep(std.time.millis(400)) ?? ()
+            stop.store(std.perf.now_ns(), .Release)
+        }
+        let buf = std.bytes.Bytes.new()
+        while stop.load(.Acquire) == 0 {
+            buf.clear()
+            let n = c.read_stdout_within(mut buf, 10_000_000) ?? 0
+            if n > 0 { seen += 1 }
+        }
+        std.tasks.Task.join_ok(move user)
+    }
+    std.sys.IoChild.abort(move c)
+    latency = (std.perf.now_ns() - stop.load(.Acquire)) / 1000
+    (seen, latency)
+}
+
+pub fn main() fails { std.sys.IoError, bsqlite.Error, lua.Error, std.Malformed } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let (seen, us) = run_and_stop()?
+        std.sys.Stdio.write_out("chunks before stop: $seen, stop-to-dead: ${us} us\n")?
+
+        let vm = lua.Vm.with_limits(lua.Limits { max_steps: 100_000 })?
+        let chunk = lua.compile("while true do end")?
+        let r = try { let _ = vm.run(chunk)?; "finished" } catch { e => "stopped: ${e.message}" }
+        std.sys.Stdio.write_out("runaway tool script $r\n")?
+    }
+}

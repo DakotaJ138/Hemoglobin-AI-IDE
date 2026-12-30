@@ -1,2 +1,50 @@
 # Hemoglobin-AI-IDE
-A new perspective of IDE, where AI integration is the forefront of design.
+
+An AI-first development environment, written mainly in [Blood](https://github.com/anomalyco/blood). Claude operates it. The human directs it. Conversation is the main interface, and the workspace changes shape on request.
+
+This folder is the design only. No application code exists yet.
+
+## The short version
+
+**It is feasible, and the hardest idea is the one that tested best.** A workspace described as data was rearranged in a running Blood window in about 0.2 ms, keeping its state. A Claude answer was interrupted and redirected in milliseconds. Both ran on Linux.
+
+**The main risk is Windows.** Blood calls its Windows support experimental, and its docs say desktop UI apps have not been re-run there since a compiler rewrite. Nothing in this study ran on Windows. The first phase therefore tests Windows before anything is built on it.
+
+**The design in five decisions:**
+
+1. **The workspace is a document, not code.** Claude edits it through a small set of checked operations. Every change can be undone. ([06](docs/06-dynamic-interface.md))
+2. **Talking and working are separate Claude sessions.** One session always answers. Others do the work and can be stopped without silencing the first. ([07](docs/07-async-conversation-and-execution.md))
+3. **Claude Code is the engine, unmodified.** The user signs in through Anthropic's own flow and Hemoglobin never holds the credential. ([05](docs/05-claude-integration.md))
+4. **Previews and engines run in their own processes** and speak one protocol, so Claude can read and change live objects, not only source code. ([08](docs/08-live-preview.md), [10](docs/10-engine-framework.md))
+5. **Status comes from evidence.** A task is "completed" only when a recorded check passed. ([07](docs/07-async-conversation-and-execution.md#task-states))
+
+## Documents
+
+| # | Document | Answers |
+|---|---|---|
+| 01 | [Feasibility](docs/01-feasibility.md) | Can this be built, and what could stop it? |
+| 02 | [System architecture](docs/02-architecture.md) | What are the parts and how do they talk? |
+| 03 | [Technology stack](docs/03-technology-stack.md) | What do we use, reuse and avoid? |
+| 04 | [Project structure](docs/04-project-structure.md) | Where does everything live, and how is Blood kept up to date? |
+| 05 | [Claude integration](docs/05-claude-integration.md) | How does Claude connect, sign in and act? |
+| 06 | [Dynamic interface](docs/06-dynamic-interface.md) | How does the workspace reshape itself? |
+| 07 | [Conversation and execution](docs/07-async-conversation-and-execution.md) | How can you talk, interrupt and redirect at any time? |
+| 08 | [Live preview](docs/08-live-preview.md) | How do changes appear without restarting? |
+| 09 | [Project knowledge](docs/09-project-knowledge.md) | How does the project remember? |
+| 10 | [Engine framework](docs/10-engine-framework.md) | How do games, physics, CAD and others plug in? |
+| 11 | [Security and permissions](docs/11-security-and-permissions.md) | What may Claude do, and what protects the user? |
+| 12 | [MVP](docs/12-mvp.md) | What is the first version, and how do we know it works? |
+| 13 | [Roadmap](docs/13-roadmap.md) | In what order, and what must be true to move on? |
+| 14 | [Limits and open decisions](docs/14-limitations-and-open-decisions.md) | What is unsolved or needs a choice? |
+| A | [Evidence](docs/evidence.md) | What was tested, read or assumed? |
+| B | [Blood ecosystem survey](docs/blood-ecosystem.md) | Which existing Blood projects can we reuse? |
+
+## How sure is each claim?
+
+| Label | Meaning |
+|---|---|
+| **Verified** | Run during this study, on Linux. The result is in [Evidence](docs/evidence.md). |
+| **Documented** | The project's own docs or source say so. Not run here. |
+| **Assumption** | Our judgment or an estimate. Needs proof before we depend on it. |
+
+Statements about how Hemoglobin *will* behave are design, not fact.

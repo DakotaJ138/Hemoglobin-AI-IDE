@@ -1,0 +1,59 @@
+# 13. Phased roadmap
+
+Each phase ends with something usable and a clear pass or fail. There are no dates, because the pace depends on Phase 0 and on Blood itself.
+
+## Phase 0: Prove the ground
+
+Small throwaway tests **on the actual Windows computer**.
+
+| Test | Pass |
+|---|---|
+| Install Blood 0.0.26, build and run a program | Works from the documented steps |
+| Open a real `ui` window: text input, resize, high-DPI, two monitors, sleep and wake | Stable for one hour |
+| Swap workspace layouts live, as in our Linux probe | Under 100 ms on screen, state kept |
+| Drive Claude Code: stream, tool call, approval, interrupt, resume | Each works 20 of 20 times |
+| Stop a process tree | Nothing left running |
+| Rebuild and swap a preview process | State survives |
+| Send 1080p images to a panel | Measure speed for shared memory and textures |
+| Event database: crash during writing | No finished event lost |
+
+**Gate:** window and Claude tests must pass. If the window fails, choose a [fallback](01-feasibility.md#if-windows-fails-the-test) before continuing.
+
+## Phase 1: Talk and reshape
+
+Core, shell, event log, conversation session, layout operations, undo, saved layouts.
+**Gate:** the user reshapes the workspace by conversation, and a killed shell returns unchanged.
+
+## Phase 2: Work you can interrupt
+
+Worker, tasks, evidence, Stop, pause and redirect, checkpoints, permissions, code, diff and log panels.
+**Gate:** 20 interruptions at random moments lose no work and create no false completion.
+
+## Phase 3: Live preview (MVP complete)
+
+`scene2d`, physics, metrics, force view, live values, knowledge records, input of images and files, installer.
+**Gate:** the [MVP demonstration](12-mvp.md) passes.
+
+## Phase 4: Daily use
+
+Use Hemoglobin to build Hemoglobin. Web preview, several workers in separate worktrees, scripted and compiled tools, API-key route, stronger Windows isolation, Blood upgrade process proven once.
+**Gate:** a week of real development inside it, without returning to another editor for basic needs.
+
+## Phase 5: Voice and richer input
+
+Push-to-talk with local speech recognition, interruption by voice, sketch panel, audio and video files.
+**Gate:** the MVP demonstration works by voice.
+
+## Phase 6: Engines
+
+3D scenes, 3D physics, then CAD. Shared images or textures. Engine protocol version 1 becomes stable. Developer guide for engines.
+**Gate:** Claude finds and fixes a fault in each of three different engines through the same protocol.
+
+## Phase 7: Open platform
+
+Shared tools, layouts and engines with review and signing; macOS and Linux releases; collaboration.
+**Gate:** someone outside the project publishes an engine using only the documentation.
+
+## Order of value
+
+Phases 1 to 3 carry the original idea. If resources shrink, stop after Phase 4 with a strong 2D and app-building tool, and do not start Phase 6 half-supported.
