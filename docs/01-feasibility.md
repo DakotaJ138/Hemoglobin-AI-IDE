@@ -1,6 +1,6 @@
 # 01. Feasibility
 
-**Verdict: feasible as a staged project, provided Windows passes an early test.** The core experience can be built from parts that exist. The broad vision (CAD, 3D, voice, many engines) is reachable through outside libraries, added one at a time.
+**Verdict: feasible as a staged project. Early Windows tests passed; some checks remain.** The core experience can be built from parts that exist. The broad vision (CAD, 3D, voice, many engines) is reachable through outside libraries, added one at a time.
 
 ## Requirement by requirement
 
@@ -8,9 +8,9 @@
 |---|---|---|
 | Workspace that rearranges without restart | Yes | **Verified** on Linux: layout changed at runtime, app state and buttons survived, 0.2 ms to decode and lay out a small tree |
 | Interrupt Claude and redirect it | Yes | **Verified** with Claude Code 2.1.358 against a stand-in API: turn ended 11 ms after the request, same session took the new instruction |
-| Stop running processes cleanly | Yes | **Verified** on Linux: whole process tree gone in 7.5 ms. Windows uses Job Objects (**Documented**) |
+| Stop running processes cleanly | Yes | **Verified** on Linux: whole process tree gone in 7.5 ms. On Windows, 5 of 5 stops took 3 to 19 ms with nothing left running |
 | User connects their own Claude account | Yes, with rules | **Documented**: allowed through unmodified Claude Code or an API key. We may not build our own Claude.ai login |
-| Native desktop UI in Blood | Yes on Linux; unproven on Windows | **Verified** on Linux (software GPU). Windows backend exists in source, unverified |
+| Native desktop UI in Blood | Yes; Windows needs longer testing | **Verified** on Linux (software GPU) and in a real window on Windows for short runs |
 | Fast rebuild for live preview | Yes for small modules | **Verified** on Linux: 0.13 to 0.14 s after the first build of a tiny module. Larger projects are an **Assumption** |
 | Runtime-made tools | Yes | **Verified** in part: sandboxed Lua stops a runaway script at its step limit |
 | Live 3D, game engines, physics, CAD | Yes, by integrating | Not in Blood's own packages. Community and C/C++ options exist, none run here |
@@ -21,7 +21,7 @@
 
 | Risk | Likelihood | Effect | Response |
 |---|---|---|---|
-| Blood's UI is unstable on Windows | Medium | High | Test first ([Phase 0](13-roadmap.md)). Fallbacks are below |
+| Blood's UI is unstable on Windows | Lower after first tests | High | Finish the long-run checks in [Phase 0](13-roadmap.md). Fallbacks are below |
 | Blood changes under us | Near certain | Medium | Pin one version and upgrade on purpose. v0.0.19 to v0.0.26 were tagged within a week, and v0.0.27 removes 41 signatures |
 | Anthropic's terms or plan limits change | Medium | High | Put Claude behind an adapter; support both sign-in and API key |
 | Preview pixels are too slow to share between processes | Medium | Medium | Start with structured scenes, which need no pixel sharing |

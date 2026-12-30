@@ -1,6 +1,6 @@
 # Appendix A. Evidence
 
-All tests ran on 30 December 2026 in a Linux x86-64 container. **None ran on Windows.** Sources are in [`probes/`](probes/); they are test code, not application code.
+Tests ran on 30 December 2026, first in a Linux x86-64 container and then on a Windows x64 laptop. Linux sources are in [`probes/`](probes/); they are test code, not application code.
 
 ## What was studied
 
@@ -11,7 +11,7 @@ All tests ran on 30 December 2026 in a Linux x86-64 container. **None ran on Win
 | Claude Code | 2.1.358 |
 | Anthropic docs | Legal and compliance page, Agent SDK, CLI, sandboxing and Messages API docs |
 
-## Verified by running
+## Verified by running on Linux
 
 | # | Test | Result | Limits |
 |---|---|---|---|
@@ -21,11 +21,32 @@ All tests ran on 30 December 2026 in a Linux x86-64 container. **None ran on Win
 | 4 | Stream from a child process, stop it from another task ([source](probes/stop_process.blood)) | 18 chunks read, 7.5 ms from stop to finished, no leftover grandchild | One run |
 | 5 | Sandboxed Lua endless loop, in the same probe | Stopped at its step limit | Memory limits not tested |
 | 6 | Rebuild and load a changed library three times ([source](probes/hot_module.blood)) | 0.79 s, 0.14 s, 0.13 s. New behavior each time | Tiny module |
-| 7 | Same module for WebAssembly and Windows | WebAssembly file built. Windows intermediate code produced | Neither was run |
+| 7 | Same module for WebAssembly and Windows | WebAssembly file built. Windows intermediate code produced | Neither was run here |
 | 8 | Blood's own UI smoke example | Built in 11 s, correct image, one missing icon | Software GPU |
 | 9 | Interrupt Claude Code mid-answer, then redirect ([source](probes/claude_interrupt.py)) | Acknowledged in 7 ms, ended in 11 ms, new instruction answered in the same session | Stand-in API, no real model, one run |
 
 Two early versions of test 2 and one of test 4 were refused by the Blood compiler and corrected. Blood's skill and compiler messages were enough to fix them.
+
+## Windows results
+
+Blood 0.0.26 on one x64 laptop, one monitor at 150% scaling.
+
+| Test | Result |
+|---|---|
+| Create, test, build and run a new program | Passed |
+| Swap the workspace layout, and draw it to images | Passed |
+| Blood's own UI example in a real window | Passed |
+| Our window: open, draw, type, resize, close | Passed, with simulated input |
+| State kept across a layout switch | Passed. Keyboard focus was lost, then fixed by restoring it |
+| Layout switch time | Typically 0.5 ms, worst 1.5 ms, over 236 switches. Excludes waiting for the screen to refresh |
+| Stop a process and its children | 5 of 5, in 3 to 19 ms, none left |
+| Interrupt Claude Code, then redirect | 20 of 20 on version 2.1.92 and 20 of 20 on 2.1.358. Stand-in API, no real model |
+
+**Read these with care:**
+
+- LLVM was not installed. Equivalent compiler tools from Android and Rust installs were borrowed, so this is not Blood's documented setup. Repeat after installing LLVM.
+- Over 18 seconds memory stayed flat, but open handles rose by 5. That may be harmless or a slow leak. An hour-long run will tell.
+- Not run: Claude tool calls, approvals and resume; preview swapping; 1080p images; database crash recovery.
 
 ## Documented, not run
 
@@ -40,7 +61,7 @@ Two early versions of test 2 and one of test 4 were refused by the Blood compile
 
 | Assumption | Where tested |
 |---|---|
-| Linux UI results carry over to Windows | Phase 0 |
+| Short Windows results hold for long sessions and other monitors | Phase 0 |
 | A short conversation session answers quickly enough while a worker runs | Phase 0, then Phase 2 |
 | Process swap feels immediate for real projects | Phase 0, then Phase 3 |
 | Claude makes good layouts from operations and schemas | Phase 1 |

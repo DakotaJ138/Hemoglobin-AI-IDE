@@ -14,7 +14,9 @@ The probe described a workspace in JSON, drew it with Blood's UI, then swapped i
 - The Stop button and the app's state kept working after the move.
 - These are real renders by Blood's Linux GPU path, using a software GPU. Panels are empty on purpose. The shortened titles come from the probe's simplified text measuring.
 
-Not shown: large workspaces, live video content, or Windows.
+**On Windows**, in a real window, 236 switches typically took 0.5 ms and at worst 1.5 ms, not counting the wait for the screen to refresh. Text and state were kept.
+
+Not shown: large workspaces or live video content.
 
 ## The document
 
@@ -77,6 +79,7 @@ A refused batch returns a specific reason, so Claude can correct it.
 - **Undo is instant**, by button, shortcut or saying so. It needs no Claude call.
 - **The user's hands win.** If someone is dragging or typing, Claude's change waits. Manually sized panels are marked, and Claude leaves them alone unless asked.
 - **Panels keep their identity.** Moving a panel keeps its scroll position, text and running content.
+- **The keyboard stays where it was.** On Windows, moving a panel made its text field lose keyboard focus, though not its text. Handing focus back right after the switch fixed it. Shell must do this after every layout change, so a sentence being typed is never cut off.
 - **Safe start.** Holding a key at launch opens a plain default layout.
 
 Layouts are saved per project and named: "testing", "sketching", "review". Display details are kept locally, and a missing monitor's panels return to the main window.

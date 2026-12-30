@@ -6,9 +6,9 @@ This folder is the design only. No application code exists yet.
 
 ## The short version
 
-**It is feasible, and the hardest idea is the one that tested best.** A workspace described as data was rearranged in a running Blood window in about 0.2 ms, keeping its state. A Claude answer was interrupted and redirected in milliseconds. Both ran on Linux.
+**It is feasible, and the hardest idea is the one that tested best.** A workspace described as data was rearranged in a running Blood window in about 0.2 ms, keeping its state. A Claude answer was interrupted and redirected in milliseconds. Both were then repeated on Windows and passed.
 
-**The main risk is Windows.** Blood calls its Windows support experimental, and its docs say desktop UI apps have not been re-run there since a compiler rewrite. Nothing in this study ran on Windows. The first phase therefore tests Windows before anything is built on it.
+**The main risk was Windows, and the first tests there are good.** A real Blood window opened, accepted simulated typing, resized and switched layouts in about 0.5 ms. Long runs, a second monitor, sleep and wake, and real keyboard use still need a person to check. Blood itself is early pre-alpha and changes quickly, so that risk remains. ([Results](docs/evidence.md#windows-results))
 
 **The design in five decisions:**
 
@@ -43,7 +43,7 @@ This folder is the design only. No application code exists yet.
 
 | Label | Meaning |
 |---|---|
-| **Verified** | Run during this study, on Linux. The result is in [Evidence](docs/evidence.md). |
+| **Verified** | Run during this study, on the platform named beside it. The result is in [Evidence](docs/evidence.md). |
 | **Documented** | The project's own docs or source say so. Not run here. |
 | **Assumption** | Our judgment or an estimate. Needs proof before we depend on it. |
 

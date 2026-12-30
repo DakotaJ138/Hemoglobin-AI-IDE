@@ -2,3 +2,5 @@
 target/
 *.exe
 *.pdb
+# Pinned Blood source, cloned separately for now
+third_party/blood/

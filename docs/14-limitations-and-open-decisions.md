@@ -5,7 +5,8 @@
 | Limit | Consequence | Status |
 |---|---|---|
 | Blood is early pre-alpha with no compatibility promise before 1.0 | Pin versions; expect upgrade work | **Documented** |
-| Windows support is experimental; UI apps not re-tested there since a compiler rewrite | Phase 0 comes first | **Documented** |
+| Windows support is experimental | Finish Phase 0, and repeat its tests at each Blood upgrade | **Documented**. Our short tests passed |
+| Moving a panel drops keyboard focus on Windows | Shell restores focus after each switch | **Verified**, with the fix |
 | Blood does not accept outside pull requests | We can report bugs, but must work around them ourselves | **Documented** |
 | Its ownership checker has gaps; cryptography is unaudited | Not a security argument | **Documented** |
 | Hot reload host option is missing on Windows | Swap processes | **Documented** |
@@ -35,7 +36,7 @@ Answered on 30 December 2026.
 
 | # | Question | Leaning | Settled by |
 |---|---|---|---|
-| 6 | Is Blood's Windows UI stable enough? | Unknown | Phase 0 window test |
+| 6 | Is Blood's Windows UI stable enough? | Yes so far, from short runs | Remaining Phase 0 window checks |
 | 7 | Use the community Claude package, adapt it or write our own? | Adapt behind our interface | Phase 0 Claude test, code review |
 | 8 | Copy pixels, share textures or embed windows? | Structured scenes, then textures | Phase 0 image test |
 | 9 | Does a second Claude session justify its cost? | Yes | Phase 2: compare reply delay and spending with a single session |
@@ -52,7 +53,8 @@ Answered on 30 December 2026.
 
 ## What this study did not do
 
-- Run anything on Windows.
+- Test a Windows window for long periods, on several monitors, or with a person typing.
+- Build on Windows with the officially required LLVM installation.
 - Run any community project's code. Their entries come from reading.
 - Use a real Claude account, or measure real answer times and cost.
 - Test Blood's database, multi-window use, networking or a large project.

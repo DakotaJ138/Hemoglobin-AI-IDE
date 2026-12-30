@@ -17,6 +17,16 @@ Small throwaway tests **on the actual Windows computer**.
 | Send 1080p images to a panel | Measure speed for shared memory and textures |
 | Event database: crash during writing | No finished event lost |
 
+**Progress on 30 December 2026** ([details](evidence.md#windows-results)):
+
+| Area | State |
+|---|---|
+| Blood program, layout switching, stopping processes | Passed |
+| Real window | Opens, types, resizes and closes. Still to check: one hour, second monitor, sleep and wake, real keyboard |
+| Claude Code | Interrupt and redirect passed 20 of 20. Still to test: tool calls, approvals, resume |
+| Official compiler setup | Not done. LLVM is missing, so substitutes were used. Install it and repeat |
+| Preview swap, 1080p images, database crash | Not run |
+
 **Gate:** window and Claude tests must pass. If the window fails, choose a [fallback](01-feasibility.md#if-windows-fails-the-test) before continuing.
 
 ## Phase 1: Talk and reshape
