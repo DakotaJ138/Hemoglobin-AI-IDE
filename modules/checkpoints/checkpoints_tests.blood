@@ -1,0 +1,24 @@
+namespace checkpoints.checkpoints_tests
+
+test "going back restores changed, new and deleted files, and the way forward stays" {
+    provide { std.sys.Host } {
+        let git = std.sys.which("git", .BinaryOnly) ?? ""
+        let dir = std.r#test.TempDir.with_prefix("saves")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let s = checkpoints.Saves { git, folder: dir.path().clone() }
+        std.sys.write_text(dir.join("a.txt")?, "one\r\n")?
+        std.sys.write_text(dir.join("b.txt")?, "keep")?
+        let first = s.save("first")?
+        assert s.changed(first)?.is_empty()
+        std.sys.write_text(dir.join("a.txt")?, "two")?
+        std.sys.Fs.remove(dir.join("b.txt")?)?
+        std.sys.Fs.make_dir_all(dir.join("new")?)?
+        std.sys.write_text(dir.join("new/c.txt")?, "c")?
+        assert s.changed(first)? == ["a.txt", "b.txt", "new/c.txt"]
+        assert s.diff(first)?.contains("+two")
+        let later = s.back(first)?
+        assert std.sys.Fs.read_text(dir.join("a.txt")?)? == "one\r\n" && std.sys.Fs.exists(dir.join("b.txt")?)? && !std.sys.Fs.exists(dir.join("new/c.txt")?)?
+        let _ = s.back(later)?
+        assert std.sys.Fs.read_text(dir.join("new/c.txt")?)? == "c"
+    }
+}

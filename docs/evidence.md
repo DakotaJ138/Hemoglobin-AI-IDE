@@ -90,3 +90,19 @@ Run on 30 December 2026 with the real Claude Code and a stand-in for Anthropic's
 | End the program 12 times while it writes the event log | No event lost | No event lost |
 
 The tests are `tests/journey` and `tests/crash`. **Known on Windows:** starting by double-click also shows a console window, and the word on the Undo button sits slightly high.
+
+**First use with a real account** (Windows, 30 December 2026, Claude Sonnet 4.6): three messages, answered in 6.0, 4.9 and 2.2 seconds, one layout change, no errors. Tokens: 2,175 new input, 7,253 from the cache, 457 output. Claude wrongly said the person could type in a text panel, which led to panels made on request.
+
+## Phase 2 results
+
+Run on 30 December 2026 with the real Claude Code and the same stand-in. No Claude account was used.
+
+| Check | Linux | Windows |
+|---|---|---|
+| 20 interruptions at random moments: Stop, asking to pause, changing the task, and killing Core. No file lost, no task called done before all its files were there | Passed 3 of 3 runs, about 40 s each | Not run yet |
+| A panel is written with a mistake, refused by the compiler, corrected, built and shown | Passed | Not run yet |
+| Draw in a whiteboard and type in a notepad that were made this way; Claude gets a picture | Passed in a real window with simulated input | Not run yet |
+| A risky command is asked about, refused, and the worker accepts that | Passed | Not run yet |
+| Going back restores changed, new and deleted files | Passed | Not run yet |
+
+**Known:** on Linux, killing Core by force can leave an idle Claude Code process behind.

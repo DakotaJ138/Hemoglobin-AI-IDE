@@ -8,6 +8,7 @@ pub enum Msg {
     Send
     Stop
     Undo
+    Answer { id: u64, reply: protocol.Reply }
     /// Typing paused, so a layout that was waiting may appear.
     Settle
     /// The person did something in a made panel.
@@ -42,10 +43,45 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let w = v.width()
     let h = v.height()
     let back = v.style(ui.Style { bg: .Some(color(look.background)), pad: ui.Insets.all(paint.gap) })
-    v.col("window", ui.Box { w: .Fixed(w), h: .Fixed(h), style: back }) { mut v =>
-        panel(s, s.screen.doc.root, paint, w - 2.0 * paint.gap, h - 2.0 * paint.gap, mut v)
+    v.col("window", ui.Box { w: .Fixed(w), h: .Fixed(h), style: back, gap: paint.gap }) { mut v =>
+        if !s.screen.asks.is_empty() { question(s, s.screen.asks[0], paint, w - 2.0 * paint.gap, mut v) }
+        panel(s, s.screen.doc.root, paint, w - 2.0 * paint.gap, h - 2.0 * paint.gap - asked_height(s), mut v)
         v.key(.Escape, ui.Mods {}, .Stop)
         v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Undo)
+    }
+}
+
+/// The room a question takes at the top of the window, with the gap below it.
+pub fn asked_height(s: State) -> f32 {
+    if s.screen.asks.is_empty() { 0.0 } else { s.screen.doc.look.font_size.to_f32() * 8.0 + 44.0 + s.screen.doc.look.gap.to_f32() }
+}
+
+/// A question to the person. It is drawn here and not in a panel, in colors that no panel or look
+/// can change, so nothing Claude makes can pass for it.
+fn question(s: State, a: protocol.Ask, paint: Paint, w: f32, mut v: ui.View<Msg>) {
+    let ink = ui.Color.srgb(24, 20, 8, 1.0)
+    let card = v.style(ui.Style { bg: .Some(ui.Color.srgb(255, 214, 102, 1.0)), radius: 10.0, pad: ui.Insets.all(14.0), clip_children: true })
+    let strong = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(paint.size, ui.FACE_SEMIBOLD) })
+    let plain = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(paint.size, 0u8) })
+    let exact = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(paint.size, ui.FACE_MONO) })
+    let press = v.style(ui.Style {
+        color: .Some(ui.Color.srgb(255, 255, 255, 1.0)), font: ui.Font.aligned(paint.size, ui.FACE_MEDIUM, .Center), radius: 8.0
+        bg: .Some(ink), pad: ui.Insets.xy(4.0, 6.0)
+    })
+    let tall: ui.Sizing = .Fixed(paint.size * 1.4 + 12.0)
+    let more = if s.screen.asks.len() > 1 { " (${s.screen.asks.len() - 1} more after this)" } else { "" }
+    v.col("question", ui.Box { style: card, w: .Fixed(w), h: .Fixed(asked_height(s) - paint.gap), gap: 6.0 }) { mut v =>
+        v.text_box("purpose", "Claude asks for '${a.purpose}'$more", .Fill, .Hug, strong)
+        // Long commands scroll, so that all of it can be read.
+        v.scroll("what", ui.Box { h: .Fill }) { mut v =>
+            v.text_box("exact", a.what, .Fill, .Hug, exact)
+            v.text_box("effect", a.effect, .Fill, .Hug, plain)
+        }
+        v.row("answers", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_box("once", "Allow once", .Fixed(paint.size * 8.0), tall, press, .Answer { id: a.id, reply: .Once })
+            if !a.kind.is_empty() { v.button_box("always", "Always allow '${a.kind}' here", .Fixed(paint.size * (12.0 + a.kind.len().to_f32() * 0.6)), tall, press, .Answer { id: a.id, reply: .Always }) }
+            v.button_box("no", "Don't allow", .Fixed(paint.size * 8.0), tall, press, .Answer { id: a.id, reply: .No })
+        }
     }
 }
 
@@ -96,11 +132,33 @@ fn panel(s: State, p: workspace.Panel, paint: Paint, w: f32, h: f32, mut v: ui.V
             "tasks" => tasks(s, paint, mut v),
             "made" => made(s, p, paint, inner(p, paint.size, w, h), mut v),
             _ => {
-                let body = v.style(ui.Style { color: .Some(paint.text), font: ui.Font.sized(paint.size, 0u8) })
-                v.scroll("body", ui.Box { h: .Fill }) { mut v => v.text_box("text", p.text, .Fill, .Hug, body) }
+                let live = !p.from.is_empty()
+                let body = v.style(ui.Style { color: .Some(paint.text), font: if live { ui.Font.sized(paint.size * 0.9, ui.FACE_MONO) } else { ui.Font.sized(paint.size, 0u8) } })
+                let words = p.text.clone()
+                if live { for f in s.screen.feeds { if f.from == p.from { words = f.text.clone() } } }
+                // Paragraph by paragraph, because one very long text is slow to lay out.
+                v.scroll("body", ui.Box { h: .Fill }) { mut v =>
+                    let parts = pieces(words)
+                    for i in 0..parts.len() { v.item_styled(i, parts[i], body) }
+                }
             },
         }
     }
+}
+
+/// Text in pieces of 40 lines.
+fn pieces(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let now = ""
+    let n: u64 = 0
+    for line in text.lines() {
+        if n > 0 { now.push("\n") }
+        now.push(line)
+        n += 1
+        if n == 40 { out.push(now.clone()); now = ""; n = 0 }
+    }
+    if n > 0 { out.push(now) }
+    out
 }
 
 fn conversation(s: State, paint: Paint, mut v: ui.View<Msg>) {
@@ -137,7 +195,7 @@ fn conversation(s: State, paint: Paint, mut v: ui.View<Msg>) {
         v.on_key(.Enter, ui.Mods {}, .Send)
         // A focused field takes this chord as its own redo unless it is claimed here.
         v.on_key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Undo)
-        if s.screen.busy { v.button_box("stop", "Stop", wide, tall, small, .Stop) }
+        if s.screen.active() { v.button_box("stop", "Stop", wide, tall, small, .Stop) }
         else if s.screen.can_undo { v.button_box("undo", "Undo", wide, tall, small, .Undo) }
     }
 }
@@ -146,13 +204,23 @@ fn tasks(s: State, paint: Paint, mut v: ui.View<Msg>) {
     let font = ui.Font.sized(paint.size * 0.95, 0u8)
     let done = v.style(ui.Style { color: .Some(paint.muted), font })
     let now = v.style(ui.Style { color: .Some(paint.text), font })
+    let small = v.style(ui.Style { color: .Some(paint.muted), font: ui.Font.sized(paint.size * 0.85, 0u8) })
+    let strong = v.style(ui.Style { color: .Some(paint.text), font: ui.Font.sized(paint.size * 0.95, ui.FACE_SEMIBOLD) })
     v.scroll("list", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
-        if s.screen.tasks.is_empty() { v.text_box("none", "What Claude does will show here.", .Fill, .Hug, done) }
+        let board = s.screen.work.list
+        if s.screen.steps.is_empty() && board.is_empty() { v.text_box("none", "What Claude does will show here.", .Fill, .Hug, done) }
         // Newest first, so it is in view without scrolling.
-        for i in 0..s.screen.tasks.len() {
-            let t = s.screen.tasks[s.screen.tasks.len() - 1 - i]
+        for i in 0..board.len() {
+            let t = board[board.len() - 1 - i]
+            v.col("task${t.id}", ui.Box { gap: 2.0 }) { mut v =>
+                v.text_box("name", t.title, .Fill, .Hug, if t.phase.is_open() { strong } else { now })
+                v.text_box("state", if t.tokens >= 1000 { "${t.phase.words()}, ${t.tokens / 1000}k tokens" } else { t.phase.words() }, .Fill, .Hug, small)
+            }
+        }
+        for i in 0..s.screen.steps.len() {
+            let t = s.screen.steps[s.screen.steps.len() - 1 - i]
             let words = if t.failed { "${t.text} (didn't work)" } else if t.done { t.text.clone() } else { "${t.text}..." }
-            v.item_styled(s.screen.tasks.len() - 1 - i, words, if t.done { done } else { now })
+            v.item_styled(s.screen.steps.len() - 1 - i, words, if t.done { done } else { now })
         }
     }
 }

@@ -15,10 +15,11 @@ fn inner(p: workspace.Panel, size: f32, w: f32, h: f32) -> (f32, f32) {
 }
 
 /// The made panels in a window of this size, each with the size of its content.
-pub fn rooms(doc: workspace.Document, w: f32, h: f32) -> Vec<(str, f32, f32)> {
+pub fn rooms(s: State, w: f32, h: f32) -> Vec<(str, f32, f32)> {
+    let doc = s.screen.doc
     let out: Vec<(str, f32, f32)> = []
     let gap = doc.look.gap.to_f32()
-    find_rooms(doc.root, doc.look.font_size.to_f32(), gap, w - 2.0 * gap, h - 2.0 * gap, mut out)
+    find_rooms(doc.root, doc.look.font_size.to_f32(), gap, w - 2.0 * gap, h - 2.0 * gap - asked_height(s), mut out)
     out
 }
 

@@ -87,7 +87,7 @@ pub fn State.made(mut s: State, m: Making) needs { std.sys.Fs } fails { std.sys.
     s.show(.Made(protocol.Made { id: m.id.clone(), program: m.program.clone(), state }))
     if s.desk.now.root.find(m.id) is .Some(_) { return }
     let fresh = workspace.Panel { id: m.id.clone(), kind: "made", title: m.title.clone() }
-    let batch = workspace.Batch { base: s.desk.now.version, why: if m.title.is_empty() { m.id.clone() } else { m.title.clone() }, ops: [workspace.Op { op: "add", to: "root", index: .None, panel: .Some(fresh), title: .None, text: .None, points: .None, part: .None, hidden: .None, kind: .None, look: .None }] }
+    let batch = workspace.Batch { base: s.desk.now.version, why: if m.title.is_empty() { m.id.clone() } else { m.title.clone() }, ops: [workspace.Op { op: "add", to: "root", index: .None, panel: .Some(fresh), title: .None, text: .None, from: .None, points: .None, part: .None, hidden: .None, kind: .None, look: .None }] }
     if (try s.desk.apply(batch)) is .Ok(_) { s.show_layout(batch.why, false) }
 }
 

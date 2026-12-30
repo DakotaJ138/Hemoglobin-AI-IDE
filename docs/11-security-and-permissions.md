@@ -32,7 +32,9 @@ Every action is checked by Core before it happens. Claude cannot grant itself pe
 | Publish, deploy, send, buy, control real devices | **Always ask, each time** |
 | Read stored credentials, change these rules | **Never** |
 
-The user can choose **Careful** (ask before edits), **Normal** (above), or **Flow** (fewer questions inside the project). No mode removes the last two rows.
+**Built:** the table for the worker's own tools, except that adding a dependency, reaching an address and deleting files are recognised as commands that are not ordinary Blood ones, so they are asked about as such. Commands that install, send or delete can't be allowed for good. A command with pipes, redirects or several parts is always asked about, because its first word doesn't say what will run. A program that a test starts is not looked into.
+
+Later, the user can choose **Careful** (ask before edits), **Normal** (above), or **Flow** (fewer questions inside the project). No mode removes the last two rows.
 
 An approval shows the exact command or change, why Claude wants it, what it affects, and whether it can be undone. It covers only that. It waits without blocking the conversation, and silence is never consent.
 

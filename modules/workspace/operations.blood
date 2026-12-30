@@ -12,6 +12,7 @@ pub struct Op {
     pub panel: Option<Panel>
     pub title: Option<str>
     pub text: Option<str>
+    pub from: Option<str>
     pub points: Option<u32>
     pub part: Option<u32>
     pub hidden: Option<bool>
@@ -75,6 +76,7 @@ priv fn apply_one(mut doc: Document, op: Op) fails { Refused } {
             let found = doc.root.edit(op.id) { mut p =>
                 if op.title is .Some(v) { p.title = v.clone() }
                 if op.text is .Some(v) { p.text = v.clone() }
+                if op.from is .Some(v) { p.from = v.clone() }
                 if op.hidden is .Some(v) { p.hidden = v }
                 if op.kind is .Some(v) { p.kind = v.clone() }
                 if op.part is .Some(v) { p.part = v; p.points = 0 }
@@ -98,6 +100,9 @@ priv fn check_panel(p: Panel, shown: bool, mut ids: Set<str>, mut talks: u64) fa
         fail Refused { reason: "'${p.id}' is ${p.points} points. Use $MIN_POINTS to $MAX_POINTS, or 0 with a part." }
     }
     if p.part == 0 || p.part > 100 { fail Refused { reason: "'${p.id}' has part ${p.part}. Use 1 to 100." } }
+    if !(p.from.is_empty() || p.from == "log" || p.from == "changes" || p.from.starts_with("file:")) {
+        fail Refused { reason: "'${p.id}' has from '${p.from}'. Use log, changes or file:PATH." }
+    }
     let visible = shown && !p.hidden
     if p.kind == "conversation" {
         if !visible { fail Refused { reason: "The conversation can't be hidden." } }

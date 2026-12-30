@@ -14,6 +14,8 @@ pub struct Panel {
     pub kind: str
     pub title: str = ""
     pub text: str = ""
+    /// Where a text or made panel gets its words from while it is open: `log`, `changes` or `file:PATH`.
+    pub from: str = ""
     pub points: u32 = 0
     pub part: u32 = 1
     pub hidden: bool = false
@@ -42,7 +44,7 @@ pub fn content_kinds() -> Vec<(str, str)> {
     [
         ("conversation", "Messages and the box to type in. Exactly one always exists."),
         ("tasks", "What Claude is doing now and has done."),
-        ("text", "Words you write in `text`. The person can only read them."),
+        ("text", "Words you write in `text`. The person can only read them. With `from` it follows something live instead: `log` (what the worker does), `changes` (the diff of the current or last task) or `file:PATH`."),
         ("made", "A panel written with panel_make, which has the same id. The person can type, draw or click in it."),
     ]
 }

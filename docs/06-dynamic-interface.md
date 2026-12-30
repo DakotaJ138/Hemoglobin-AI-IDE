@@ -86,13 +86,27 @@ A refused batch returns a specific reason, so Claude can correct it.
 
 Layouts are saved per project and named: "testing", "comparing", "review". Display details are kept locally, and a missing monitor's panels return to the main window.
 
-## Panel kinds
+## Panels are made, not built in
 
-MVP: `conversation`, `tasks`, `preview`, `metrics`, `chart`, `vectors`, `compare`, `text`.
-On request, for reading only: `log`, `code`, `diff`.
-Later: `web`, `image`, `timeline`, `graph`, `scene3d`.
+**Hemoglobin does not come with a whiteboard, a notepad or a timer. Claude makes a panel when someone asks for one.** This is the owner's rule. Only what Hemoglobin can't work without is built in:
 
-`compare` shows versions side by side, so the person can say "the second one, but softer". There are no property editors, sliders or drawing panels.
+| Kind | What it is |
+|---|---|
+| `conversation` | Messages and the box to type in |
+| `tasks` | What Claude is doing and has done |
+| `text` | Words from Claude, or something live: `log`, `changes` or a file |
+| `made` | Anything else, written by Claude |
+
+**How a panel is made (built):** Claude writes a small Blood program with three parts, a `State`, a `draw` and an `on` for what the person does. Core builds it, about 2 seconds the first time on our Linux computer, and the window runs it. If it doesn't build, Claude gets the errors and corrects it.
+
+- It runs as its own process, so a mistake in it can't take the window down.
+- The window talks to it directly, so a line follows the hand.
+- Its state is kept. A drawing is still there after a restart, and after Claude changes the panel.
+- Claude can read that state as text, or look at a picture of the panel.
+- Its package is given no access to files, network or other programs, and the compiler refuses it otherwise.
+- Its source is kept in `.hemoglobin/panels/`, so it travels with the project.
+
+Phase 3 adds `preview` for the running product, by the same route.
 
 **Touching is feedback.** The person can click, mark, grab, push or try anything in the result. How that works is in [Live preview](08-live-preview.md#the-result-should-feel-real).
 
@@ -114,7 +128,7 @@ Blood's package permissions are a compile-time check, not a sandbox. The process
 
 Blood's `ui` draws in one process, so level 3 tools appear through the same route as previews.
 
-Tools are saved in `.hemoglobin/tools/`, versioned, and can be promoted for use in other projects.
+Panels are saved in `.hemoglobin/panels/` and can be promoted for use in other projects.
 
 ## Known UI limits to design around
 

@@ -20,7 +20,7 @@ This folder is the design only. No application code exists yet.
 
 ## Try it
 
-The first part works: a window where you talk to Claude and reshape the workspace by asking. You need [Blood](https://github.com/anomalyco/blood) 0.0.26 and Claude Code, signed in once with the `claude` command. In this folder, on Windows:
+Two parts work: a window where you talk to Claude and reshape the workspace by asking, and work on your project that you can stop, change and continue at any moment. You need [Blood](https://github.com/anomalyco/blood) 0.0.26, git, and Claude Code, signed in once with the `claude` command. In this folder, on Windows:
 
 ```
 blood build core.main -o target/app/hemoglobin.exe
@@ -28,9 +28,15 @@ blood build shell.main -o target/app/hemoglobin-shell.exe
 target\app\hemoglobin.exe C:\path\to\your\project
 ```
 
-On Linux, leave out `.exe`. Escape stops Claude, Ctrl+Shift+Z undoes the last layout change. Claude can't build or run software here yet; that is the [next phase](docs/13-roadmap.md).
+On Linux, leave out `.exe`. Escape stops everything, Ctrl+Shift+Z undoes the last layout change. Things to say:
 
-Checks: `blood test`, then build `crash.main`, and `journey.main` as `hemoglobin-shell` beside `hemoglobin` and `standin` (from `standin.main`), and run them. No account is used.
+- "Give me a whiteboard" or "I want a place to type notes": Claude writes the panel, and it appears a few seconds later.
+- "Build me a program that ...": a worker starts on it while you go on talking. "Wait", "do it differently" and "carry on" work at any time.
+- "Show me what it is changing", "show me the log".
+
+Claude asks in a yellow bar before it does anything risky. Seeing the running product in the window is the [next phase](docs/13-roadmap.md).
+
+Checks: `blood test`, then build `crash.main`, and `journey.main` as `hemoglobin-shell` beside `hemoglobin` and `standin` (from `standin.main`), and run them; `hemoglobin-shell interrupt` interrupts tasks 20 times. No account is used.
 
 ## AI-first, not human-first
 

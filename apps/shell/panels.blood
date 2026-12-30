@@ -11,6 +11,8 @@ linear struct Panel {
     io: std.sys.IoChild
     lines: panel.Lines
     room: Option<panel.ToPanel>
+    /// The live text it was given last.
+    fed: str
     drawn: bool
     tick_at: u64
 }
@@ -25,7 +27,7 @@ fn stop_panels(move all: Vec<Panel>) needs { std.sys.Process } { Vec.drain_with(
 /// Starts, stops and serves the made panels in the window. True when one drew something new.
 fn run_panels(mut all: Vec<Panel>, mut s: widgets.State, room: (f32, f32)) -> bool needs { std.sys.Process, std.sys.Clock } {
     if room.0 <= 0.0 { return false }
-    let wanted = widgets.rooms(s.screen.doc, room.0, room.1)
+    let wanted = widgets.rooms(s, room.0, room.1)
     let news = false
     // Those that left the window or have a newer program.
     let i: u64 = 0
@@ -46,10 +48,13 @@ fn run_panels(mut all: Vec<Panel>, mut s: widgets.State, room: (f32, f32)) -> bo
         for k in 0..all.len() { if all[k].id == id { at = k } }
         if at == all.len() {
             let io = std.sys.spawn_io(std.sys.command(m.program), std.sys.SpawnOptions.piped()) catch { e => { s.broke(id, "It could not start: $e"); continue } }
-            all.push_linear(Panel { id: id.clone(), program: m.program.clone(), io: move io, lines: panel.Lines.new(), room: .None, drawn: false, tick_at: 0 })
+            all.push_linear(Panel { id: id.clone(), program: m.program.clone(), io: move io, lines: panel.Lines.new(), room: .None, fed: "", drawn: false, tick_at: 0 })
             let f = s.face(id)
             s.faces[f].marks = []
             if !m.state.is_empty() { all[at].tell(.Kept(m.state.clone())) }
+        }
+        if s.screen.doc.root.find(id) is .Some(p) && !p.from.is_empty() {
+            for f in s.screen.feeds { if f.from == p.from && f.text != all[at].fed { all[at].tell(.On(.Fresh { text: f.text.clone() })); all[at].fed = f.text.clone() } }
         }
         let now: panel.ToPanel = .Room { w, h, colors: colors.clone() }
         if all[at].room != .Some(now.clone()) { all[at].tell(now); all[at].room = .Some(now) }

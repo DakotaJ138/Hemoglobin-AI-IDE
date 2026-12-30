@@ -1,0 +1,78 @@
+/// Saved states of the project's files, to go back to. They live in a git repository of
+/// Hemoglobin's own, so the person's repository, branch and staged files are never touched and a
+/// project without git works too. Files ignored by the project's `.gitignore` are not covered.
+namespace checkpoints
+
+const TIME_NS: u64 = 120_000_000_000
+
+pub struct Saves {
+    /// The git program, or empty.
+    pub git: str
+    pub folder: str
+}
+
+@derive(Eq, Show)
+pub struct Failed { pub reason: str }
+
+const DIR: str = ".hemoglobin/local/checkpoints"
+
+priv fn Saves.run(s: Saves, args: Vec<str>) -> str needs { std.sys.Process } fails { Failed } {
+    if s.git.is_empty() { fail Failed { reason: "git isn't installed on this computer." } }
+    let cmd = std.sys.command(s.git)
+    // The person's own git settings must not change or stop this.
+    cmd.args = ["--git-dir=$DIR", "--work-tree=."]
+    for setting in [
+        "user.name=Hemoglobin", "user.email=hemoglobin@localhost", "commit.gpgsign=false", "core.autocrlf=false", "core.safecrlf=false",
+        "core.hooksPath=.hemoglobin/local/none", "core.longpaths=true", "core.quotepath=false", "core.fsmonitor=false", "gc.auto=0",
+    ] { cmd.args.push("-c"); cmd.args.push(setting.clone()) }
+    for a in args { cmd.args.push(a.clone()) }
+    cmd.cwd = s.folder.clone()
+    cmd.timeout_ns = TIME_NS
+    let out = std.sys.Process.run(cmd) catch {
+        std.sys.IoError { path, kind } => fail Failed { reason: "$path: $kind" },
+        std.sys.Nonzero { output } => fail Failed { reason: "git: ${output.stderr.trim()}" },
+    }
+    "${out.stdout}"
+}
+
+/// Makes the repository the first time.
+pub fn Saves.open(s: Saves) needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    let dir = std.path.join(s.folder, DIR)
+    if std.sys.Fs.exists(std.path.join(dir, "HEAD")) ?? false { return }
+    std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { path, kind } => fail Failed { reason: "$path: $kind" } }
+    let _ = s.run(["init", "-q"])?
+    try {
+        std.sys.Fs.make_dir_all(std.path.join(dir, "info"))?
+        std.sys.write_text(std.path.join(dir, "info/exclude"), ".hemoglobin/local/\n.git\ntarget/\nnode_modules/\n")?
+    } catch { std.sys.IoError { path, kind } => fail Failed { reason: "$path: $kind" } }
+}
+
+/// Saves all files as they are now. Returns the checkpoint's id.
+pub fn Saves.save(s: Saves, label: str) -> str needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    s.open()?
+    let _ = s.run(["add", "-A"])?
+    let _ = s.run(["commit", "-q", "--allow-empty", "-m", label.clone()])?
+    let id = s.run(["rev-parse", "HEAD"])?
+    "${id.trim()}"
+}
+
+/// The files that differ now from a checkpoint.
+pub fn Saves.changed(s: Saves, id: str) -> Vec<str> needs { std.sys.Process } fails { Failed } {
+    let _ = s.run(["add", "-A"])?
+    let out: Vec<str> = []
+    for line in s.run(["diff", "--cached", "--name-only", id.clone()])?.lines() { out.push(line.clone()) }
+    out
+}
+
+/// What changed since a checkpoint, as a diff.
+pub fn Saves.diff(s: Saves, id: str) -> str needs { std.sys.Process } fails { Failed } {
+    let _ = s.run(["add", "-A"])?
+    s.run(["diff", "--cached", "--no-color", "--no-ext-diff", "--stat", "-p", id.clone()])?
+}
+
+/// Puts all files back as they were. What is there now is saved first; its id is returned.
+pub fn Saves.back(s: Saves, id: str) -> str needs { std.sys.Process, std.sys.Fs } fails { Failed } {
+    let now = s.save("Before going back")?
+    let _ = s.run(["read-tree", "--reset", "-u", id.clone()])?
+    now
+}

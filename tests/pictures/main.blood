@@ -23,14 +23,14 @@ pub fn main() -> u8 {
         let ok = shoot(s, mut w, mut sh, std.path.join(folder, "1-start.png"))
         s.screen.take(.Said(protocol.Message { by: .Person, text: "Put my notes on the left and make it all darker" }))
         s.screen.take(.Busy(true))
-        s.screen.take(.TaskStarted("Notes on the left"))
+        s.screen.take(.StepStarted("Notes on the left"))
         s.screen.take(.Partial("I'm adding a notes panel on the left now, and "))
         s.field.set("and make the text bigger")
         ok = shoot(s, mut w, mut sh, std.path.join(folder, "2-working.png")) && ok
         let batch = std.json.decode<workspace.Batch>(CHANGE) ?? return 3
         let next = s.screen.doc.apply(batch) ?? return 4
         s.screen.take(.Layout { doc: next, can_undo: true })
-        s.screen.take(.TaskEnded { failed: false })
+        s.screen.take(.StepEnded { failed: false })
         s.screen.take(.Said(protocol.Message { by: .Claude, text: "Your notes are on the left, and everything is darker with bigger text. This longer reply shows how words wrap when they reach the edge of the panel.\n\nA second paragraph follows." }))
         s.screen.take(.Said(protocol.Message { by: .Note, text: "Stopped." }))
         s.screen.take(.Busy(false))

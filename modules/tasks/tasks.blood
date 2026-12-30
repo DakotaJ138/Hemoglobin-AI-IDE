@@ -37,10 +37,15 @@ pub struct Task {
     pub after: str = ""
     /// The worker's own last words, or why it stopped.
     pub note: str = ""
-    /// More instructions, given while it wasn't running or to change its direction.
-    pub added: Vec<str> = []
     pub failed_checks: u32 = 0
+    /// Tokens used so far, not counting what was read from the cache.
+    pub tokens: u64 = 0
+    /// It pauses when `tokens` passes this.
+    pub limit: u64 = 0
 }
+
+/// How many tokens a task may use before it pauses, each time it is started.
+pub const ALLOWANCE: u64 = 400_000
 
 /// A task stops trying after this many failed checks and explains instead.
 pub const MAX_FAILED_CHECKS: u32 = 3
@@ -51,13 +56,13 @@ pub fn Phase.is_running(p: Phase) -> bool { p is .Active | .Checking | .Waiting 
 
 pub fn Phase.can_become(from: Phase, to: Phase) -> bool {
     match from {
-        .Planned | .Paused | .Interrupted => to is .Active | .Cancelled,
-        .Active => to is .Checking | .Waiting | .Paused | .Interrupted | .Failed | .Cancelled | .Unverified,
-        .Waiting => to is .Active | .Paused | .Interrupted | .Failed | .Cancelled,
-        .Checking => to is .Completed | .Active | .Failed | .Paused | .Interrupted | .Cancelled,
+        .Planned => to is .Active | .Paused | .Cancelled,
+        .Paused | .Interrupted => to is .Planned | .Cancelled,
+        .Active => to is .Checking | .Waiting | .Paused | .Interrupted | .Failed | .Cancelled | .Unverified | .Planned,
+        .Waiting => to is .Active | .Paused | .Interrupted | .Failed | .Cancelled | .Unverified | .Planned,
+        .Checking => to is .Completed | .Active | .Failed | .Paused | .Interrupted | .Cancelled | .Waiting | .Planned,
         // New words from the person reopen finished work.
-        .Completed | .Unverified | .Failed => to is .Active,
-        .Cancelled => false,
+        .Completed | .Unverified | .Failed | .Cancelled => to is .Planned,
     }
 }
 
@@ -70,6 +75,7 @@ pub fn Phase.words(p: Phase) -> str {
 }
 
 /// All tasks, oldest first.
+@derive(std.Json, Eq, Show)
 pub struct Board { pub list: Vec<Task> = [] }
 
 pub fn Board.find(b: Board, id: u64) -> Option<u64> {
@@ -117,6 +123,6 @@ pub fn Board.interrupt_all(mut b: Board) -> Vec<u64> {
 
 /// One line for Claude.
 pub fn Task.line(t: Task) -> str {
-    let note = if t.note.is_empty() { "" } else { " Last note: ${t.note}" }
+    let note = if t.note.is_empty() { "" } else { " ${t.note}" }
     "Task ${t.id} '${t.title}': ${t.phase.words()}.$note"
 }

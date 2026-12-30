@@ -11,8 +11,15 @@ test "Claude can't skip the check, and a restart leaves nothing running" {
     assert b.set(at, .Checking)
     assert b.interrupt_all() == [at]
     assert b.running() is .None
-    assert b.set(at, .Active) && b.set(at, .Checking) && b.set(at, .Completed)
+    assert !b.set(at, .Active)
+    assert b.set(at, .Planned) && b.set(at, .Active) && b.set(at, .Checking) && b.set(at, .Completed)
     assert b.interrupt_all().is_empty()
+}
+
+test "a check the person refuses ends the task as not checked" {
+    let b = tasks.Board {}
+    let _ = b.add("One", "a", ["make"])
+    assert b.set(0, .Active) && b.set(0, .Waiting) && b.set(0, .Unverified)
 }
 
 test "the log rebuilds the board" {

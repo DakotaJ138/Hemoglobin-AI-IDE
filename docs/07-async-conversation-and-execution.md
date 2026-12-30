@@ -52,14 +52,14 @@ Each task keeps its objective in the user's words, its evidence, priority, sessi
 
 | Request | What Core does |
 |---|---|
-| Pause | Interrupt, checkpoint, ask the worker for a brief handoff note, mark paused |
+| Pause | Interrupt, checkpoint, mark paused. The session itself remembers what was planned, so no note has to be written and paid for |
 | Hard stop | Interrupt, end processes, checkpoint. The note is built from events alone |
 | Redirect | Interrupt, add the new objective to the same session, continue |
-| Reprioritize | Reorder the queue; pause the current task if needed |
+| Reprioritize | Pause the current task and resume the other. Reordering the queue is not built |
 | Resume | Restore context. If files changed since, tell the worker what changed first |
 | Cancel | Stop, then offer to keep or undo its changes |
 
-**Verified:** interrupting and redirecting one Claude session, and stopping a process tree, each on Linux. The complete flow is design.
+**Built and tested**, except reordering ([results](evidence.md#phase-2-results)). A task also pauses by itself after 400,000 tokens, and says so.
 
 ## Files under several tasks
 
@@ -68,7 +68,7 @@ Each task keeps its objective in the user's words, its evidence, priority, sessi
 
 ## Checkpoints
 
-Core takes one before each task, before risky steps, on pause, and when checks pass. They are git commits under a private reference such as `refs/hemoglobin/checkpoints/...`, built with a separate index so they do not touch the user's branch or staged files.
+Core takes one before each task, before risky steps, on pause, and when checks pass. They are git commits in a repository of Hemoglobin's own, `.hemoglobin/local/checkpoints`, so the user's repository, branch and staged files are never touched, and a project without git works too.
 
 Limits to be honest about: checkpoints cover project files not ignored by git. They do not undo emails, deployments, database changes or installs outside the project. Those need approval beforehand. Large ignored assets need their own policy.
 

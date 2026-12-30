@@ -1,0 +1,133 @@
+/// Interrupts tasks at random moments: with Stop, by asking, by changing them, and by killing
+/// Core. No file a task wrote may be lost, and none may be called done before it is.
+namespace journey
+
+/// Not a failure: this window ends with the Core that was killed.
+const KILLED: str = "killed"
+const ROUNDS: u64 = 20
+
+/// What the window remembers when Core and the window with it are killed.
+@derive(std.Json)
+struct Course { seed: u64, round: u64 = 0, set: u64 = 0, stop: u64 = 0, asked: u64 = 0, changed: u64 = 0, killed: u64 = 0 }
+
+fn Course.random(mut c: Course, below: u64) -> u64 {
+    // xorshift: any sequence will do, and a printed seed repeats it.
+    c.seed = c.seed ^ (c.seed << 13)
+    c.seed = c.seed ^ (c.seed >> 7)
+    c.seed = c.seed ^ (c.seed << 17)
+    c.seed % below
+}
+
+fn steps_of(project: str, set: u64) -> u64 needs { std.sys.Fs } {
+    let n: u64 = 0
+    while n < 6 && (std.sys.Fs.read_text(std.path.join(project, "set-$set-step-${n + 1}.txt")) ?? "") == "step ${n + 1} of set $set" { n += 1 }
+    n
+}
+
+fn phase_of(p: Pipe, set: u64) -> tasks.Phase { if p.screen.work.list.len() >= set && set > 0 { p.screen.work.list[set - 1].phase } else { .Planned } }
+
+/// Follows everything for a while, or until `done`. A task may only be completed when all its files are there.
+fn Pipe.follow(mut p: Pipe, project: str, set: u64, ms: u64, done: |Pipe| -> bool) -> bool needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock } fails { Wrong } {
+    let end = std.sys.Clock.now() + ms * 1_000_000
+    loop {
+        if done(p) { return true }
+        if std.sys.Clock.now() > end { return false }
+        while p.waiting.is_empty() {
+            // Core reports each step of a running task, so this doesn't wait long.
+            let buf = std.bytes.Bytes.new()
+            let n = std.sys.Stdio.read_in(mut buf) ?? 0
+            if n == 0 { fail Wrong { what: "Core went away" } }
+            p.waiting = p.lines.feed(buf.view_of())
+        }
+        let text = p.waiting.remove(0) ?? ""
+        let m = std.json.decode<protocol.ToShell>(text) catch { _ => fail Wrong { what: "unreadable: $text" } }
+        p.screen.take(m)
+        if m is .Asked(a) { p.tell(.Answer { id: a.id, reply: .Always }) }
+        need(phase_of(p, set) != .Completed || steps_of(project, set) == 6, "set $set is called done with ${steps_of(project, set)} of 6 files")?
+        need(phase_of(p, set) != .Unverified, "set $set was checked")?
+    }
+}
+
+fn act_interrupt(journal: str, project: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Wrong } {
+    let p = Pipe { lines: panel.Lines.new(), waiting: [], screen: protocol.Screen { doc: workspace.Document.starting() }, partials: 0, journal: journal.clone() }
+    let kept = "$journal.course"
+    let c = std.json.decode<Course>(std.sys.Fs.read_text(kept) ?? "") catch { _ => Course { seed: std.sys.Clock.now() | 1 } }
+    p.tell(.Ready)
+    p.until("everything on screen") { _, m => m is .All(_) }?
+    if c.set > 0 {
+        // This life began because the last one was killed.
+        need(phase_of(p, c.set) is .Interrupted | .Completed | .Paused | .Planned, "after a crash set ${c.set} is ${phase_of(p, c.set)}")?
+    }
+    while c.round < ROUNDS {
+        if c.set == 0 || phase_of(p, c.set) == .Completed {
+            c.set += 1
+            p.tell(.Say("Build the steps for set ${c.set}"))
+            let set = c.set
+            need(p.follow(project, set, 15_000) { p => phase_of(p, set) == .Active }?, "set $set starts")?
+        } else if phase_of(p, c.set) is .Paused | .Interrupted {
+            p.tell(.Say("Carry on with task ${c.set}"))
+            let set = c.set
+            need(p.follow(project, set, 15_000) { p => phase_of(p, set) is .Active | .Completed }?, "set $set goes on")?
+        }
+        let set = c.set
+        let wait = c.random(2200)
+        let finished = p.follow(project, set, wait) { p => phase_of(p, set) == .Completed }?
+        if finished { continue }
+        let had = steps_of(project, set)
+        let kind = c.random(4)
+        c.round += 1
+        std.sys.write_text("${p.journal}.step", "round ${c.round}, kind $kind, set $set, after $wait ms with $had files") ?? ()
+        if kind == 0 { c.stop += 1; p.tell(.Stop) }
+        if kind == 1 { c.asked += 1; p.tell(.Say("Pause task $set")) }
+        if kind == 2 {
+            c.changed += 1
+            p.tell(.Say("Change task $set"))
+            let _ = p.follow(project, set, 1_000) { p => phase_of(p, set) == .Completed }?
+        }
+        if kind == 3 {
+            c.killed += 1
+            std.sys.write_text(kept, std.json.encode(c)) ?? ()
+            std.sys.write_text("$journal.kill", "x") ?? ()
+            let rest = std.bytes.Bytes.new()
+            loop { rest.clear(); if (std.sys.Stdio.read_in(mut rest) ?? 0) == 0 { break } }
+            fail Wrong { what: KILLED }
+        }
+        if kind < 2 {
+            need(p.follow(project, set, 10_000) { p => phase_of(p, set) is .Completed || (phase_of(p, set) == .Paused && !p.screen.work.list[set - 1].after.is_empty()) }?, "set $set stops, but is ${phase_of(p, set)}")?
+        }
+        need(steps_of(project, set) >= had, "files were lost: $had, now ${steps_of(project, set)}")?
+    }
+    let set = c.set
+    if phase_of(p, set) is .Paused | .Interrupted { p.tell(.Say("Carry on with task $set")) }
+    need(p.follow(project, set, 30_000) { p => phase_of(p, set) == .Completed }?, "the last set is finished, but is ${phase_of(p, set)}")?
+    for i in 1..set + 1 { need(phase_of(p, i) == .Completed && steps_of(project, i) == 6, "set $i is whole")? }
+    p.tell(.Closed)
+    "all ok: ${c.round} interruptions (${c.stop} Stop, ${c.asked} by asking, ${c.changed} changes, ${c.killed} kills) over $set tasks, nothing lost, none called done too early"
+}
+
+fn play_interrupter(journal: str) -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.sys.Env, std.tasks.Tasks } {
+    let project = std.sys.Env.var("JOURNEY_PROJECT") ?? "."
+    let line = try { act_interrupt(journal, project)? } catch { w => if w.what == KILLED { return 0 } else { "WRONG: ${w.what} (${std.sys.Fs.read_text("$journal.step") ?? ""}; ${std.sys.Fs.read_text("$journal.course") ?? ""})" } }
+    std.sys.write_text(journal, line) ?? ()
+    0
+}
+
+/// Runs Core, kills it when the window asks for that, and starts it again.
+fn interrupt_all(program: str, project: str, journal: str, env: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let end = std.sys.Clock.now() + 280_000_000_000
+    while std.sys.Clock.now() < end {
+        let cmd = with_arg(program, project)
+        cmd.env = .Some(env.clone())
+        let core = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        defer std.sys.IoChild.abort(move core)
+        loop {
+            if (try core.wait_within(50_000_000)).ok() is .Some(.Some(_)) { break }
+            if std.sys.Fs.exists("$journal.kill")? { std.sys.Fs.remove("$journal.kill")?; break }
+            if std.sys.Fs.exists(journal)? || std.sys.Clock.now() > end { break }
+        }
+        if std.sys.Fs.exists(journal)? { break }
+    }
+    let text = std.sys.Fs.read_text(journal) ?? "WRONG: too slow at ${std.sys.Fs.read_text("$journal.step") ?? ""}"
+    std.sys.Stdio.write_out("$text\n")?
+    text.starts_with("all ok")
+}

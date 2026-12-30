@@ -14,6 +14,14 @@ pub enum FromClaude {
     Finished { error: str }
     /// A JSON-RPC message for the tool server.
     Tool { request: str, message: std.json.Value }
+    /// Claude Code asks whether it may use one of its own tools.
+    MayUse { request: str, tool: str, input: std.json.Value }
+    /// Claude uses one of Claude Code's own tools.
+    Did { tool: str, target: str }
+    /// What such a tool gave back.
+    Result { text: str, failed: bool }
+    /// Tokens just used, without those read from the cache.
+    Used(u64)
     /// A request this program doesn't serve.
     Unknown { request: str }
     Other
@@ -35,25 +43,38 @@ priv fn line(v: std.json.Value) -> str {
     out
 }
 
-/// Claude gets its own short instructions, only our tools, and none of the person's plugins or
-/// settings, which keeps every turn small.
-pub fn arguments(resume: Option<str>) -> Vec<str> {
+/// The two sessions: one talks with the person, the other works on a task.
+@derive(Copy, Eq)
+pub enum Role { Talk, Work }
+
+/// Claude gets its own short instructions, our functions and only the tools its role needs, and
+/// none of the person's plugins or settings, which keeps every turn small. Anything not allowed
+/// here is asked about over the pipe.
+pub fn arguments(role: Role, resume: str) -> Vec<str> {
     let out: Vec<str> = [
         "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-        "--include-partial-messages", "--tools", "", "--setting-sources", "", "--strict-mcp-config",
+        "--include-partial-messages", "--tools", if role == .Talk { "Read,Glob,Grep" } else { "Read,Glob,Grep,Edit,Write,Bash" },
+        "--setting-sources", "", "--strict-mcp-config", "--permission-prompt-tool", "stdio",
         "--mcp-config", "{\"mcpServers\":{\"$TOOL_SERVER\":{\"type\":\"sdk\",\"name\":\"$TOOL_SERVER\"}}}",
-        "--allowedTools", "mcp__$TOOL_SERVER", "--system-prompt", INSTRUCTIONS,
+        "--allowedTools", "mcp__$TOOL_SERVER", "--system-prompt", if role == .Talk { TALK } else { WORK },
     ]
-    if resume is .Some(id) { out.push("--resume"); out.push(id.clone()) }
+    if !resume.is_empty() { out.push("--resume"); out.push(resume.clone()) }
     out
 }
 
-const INSTRUCTIONS: str = """
+const TALK: str = """
 You are Claude inside Hemoglobin, an environment where you do the work and the person directs you by talking.
 They see a window made of panels, and you control it with your tools. When they ask for a change to the window, make it, then say in one short sentence what changed. Do not describe steps or offer controls to operate by hand.
 When they want something to write in, draw on, press, watch or play with, make it with panel_make instead of saying it isn't supported. Text panels are only for words you write: the person can't type in them. Say only what the tools confirmed.
 Call workspace_get before your first change with workspace_apply and whenever a change is refused as out of date. Put related changes in one workspace_apply so that one undo reverses them.
-This version can't build other software yet; say so plainly if asked.
+Software is built by a worker, another session of you, so that you stay free to talk. When they want something built, fixed or changed in the project, start it with task_create and say so in one sentence; don't ask first unless you can't tell what they want. If they change their mind about running work, use task_update or task_pause at once. You can read the project's files but not change them. Lines in [brackets] before the person's words come from Hemoglobin and tell you what happened since; a task is only done when they say so.
+"""
+
+const WORK: str = """
+You are the worker inside Hemoglobin. You carry out one task in the project in the current folder while the person talks with another session of you. Nobody reads along, so write almost nothing between steps.
+Write new software in the Blood language unless the project already uses another one. Blood is newer than your training: run `blood guide` for the list of topics and `blood guide TOPIC` before using something for the first time, and trust `blood check` over memory. Use a plain command on each call, such as `blood test`; chained or redirected ones need the person's approval, as does anything outside this folder.
+You may be stopped at any moment and continue later, so keep the files in a working state between steps. Files you find changed were changed by the person or by an earlier step of yours; look before you overwrite.
+When it works, call task_report with state "ready" and one or two sentences for the person about what they now have. If you can't go on without them, use state "stuck" and say what you need. Hemoglobin runs the task's check itself; you will hear if it fails.
 """
 
 /// Opens the session; Claude Code asks for our tools after it.
@@ -83,6 +104,24 @@ pub fn tool_reply(request: str, message: std.json.Value) -> str {
     reply(json_of([("subtype", json_str("success")), ("request_id", json_str(request)), ("response", json_of([("mcp_response", message.clone())]))]))
 }
 
+/// Lets Claude Code go ahead with exactly what it asked about.
+pub fn allow(request: str, input: std.json.Value) -> str {
+    reply(json_of([("subtype", json_str("success")), ("request_id", json_str(request)), ("response", json_of([("behavior", json_str("allow")), ("updatedInput", input.clone())]))]))
+}
+
+pub fn deny(request: str, why: str) -> str {
+    reply(json_of([("subtype", json_str("success")), ("request_id", json_str(request)), ("response", json_of([("behavior", json_str("deny")), ("message", json_str(why))]))]))
+}
+
+/// What a tool call is about: its path, command or pattern.
+pub fn target_of(input: std.json.Value) -> str {
+    for key in ["file_path", "notebook_path", "path", "command", "pattern", "url"] {
+        let v = text_of(input, key)
+        if !v.is_empty() { return v }
+    }
+    ""
+}
+
 pub fn refuse(request: str) -> str {
     reply(json_of([("subtype", json_str("error")), ("request_id", json_str(request)), ("error", json_str("Hemoglobin does not serve this request."))]))
 }
@@ -100,6 +139,12 @@ pub fn read(text: str) -> FromClaude {
             // A sub-agent's words are not part of the conversation.
             if v.get_view("parent_tool_use_id") is .Some(p) && p.is_str() { return .Other }
             let .Some(event) = v.get_view("event") else { return .Other }
+            // The counts come in two parts: what was read at the start, what was written at the end.
+            if text_of(event, "type") == "message_start" {
+                let .Some(m) = event.get_view("message") else { return .Other }
+                return .Used(count_of(m, "input_tokens") + count_of(m, "cache_creation_input_tokens"))
+            }
+            if text_of(event, "type") == "message_delta" { return .Used(count_of(event, "output_tokens")) }
             let .Some(delta) = event.get_view("delta") else { return .Other }
             if text_of(delta, "type") == "text_delta" { .Partial(text_of(delta, "text")) } else { .Other }
         },
@@ -109,9 +154,26 @@ pub fn read(text: str) -> FromClaude {
             let .Some(blocks) = message.get_view("content") else { return .Other }
             let said = ""
             for i in 0..blocks.len() {
-                if blocks.at_view(i) is .Some(b) && text_of(b, "type") == "text" { said.push(text_of(b, "text")) }
+                let .Some(b) = blocks.at_view(i) else { continue }
+                if text_of(b, "type") == "text" { said.push(text_of(b, "text")) }
+                if text_of(b, "type") == "tool_use" && !text_of(b, "name").starts_with("mcp__") {
+                    return .Did { tool: text_of(b, "name"), target: if b.get_view("input") is .Some(input) { target_of(input.to_owned()) } else { "" } }
+                }
             }
             if said.trim().is_empty() { .Other } else { .Said(said) }
+        },
+        "user" => {
+            let .Some(message) = v.get_view("message") else { return .Other }
+            let .Some(blocks) = message.get_view("content") else { return .Other }
+            for i in 0..blocks.len() {
+                let .Some(b) = blocks.at_view(i) else { continue }
+                if text_of(b, "type") != "tool_result" { continue }
+                let failed = if b.get_view("is_error") is .Some(e) { e.as_bool() ?? false } else { false }
+                let text = text_of(b, "content")
+                if text.is_empty() && b.get_view("content") is .Some(parts) && parts.at_view(0) is .Some(first) { text = text_of(first, "text") }
+                return .Result { text, failed }
+            }
+            .Other
         },
         "result" => {
             let failed = if v.get_view("is_error") is .Some(e) { e.as_bool() ?? false } else { false }
@@ -120,10 +182,21 @@ pub fn read(text: str) -> FromClaude {
         "control_request" => {
             let id = text_of(v, "request_id")
             let .Some(request) = v.get_view("request") else { return .Unknown { request: id } }
+            if text_of(request, "subtype") == "can_use_tool" {
+                let input = if request.get_view("input") is .Some(i) { i.to_owned() } else { json_of([]) }
+                return .MayUse { request: id, tool: text_of(request, "tool_name"), input }
+            }
             if text_of(request, "subtype") != "mcp_message" || text_of(request, "server_name") != TOOL_SERVER { return .Unknown { request: id } }
             let .Some(message) = request.get_view("message") else { return .Unknown { request: id } }
             .Tool { request: id, message: message.to_owned() }
         },
         _ => .Other,
     }
+}
+
+/// A token count from a message's `usage`.
+priv fn count_of(v: std.json.Value, key: str) -> u64 {
+    let .Some(usage) = v.get_view("usage") else { return 0 }
+    let .Some(n) = usage.get_view(key) else { return 0 }
+    n.as_u64() ?? 0
 }

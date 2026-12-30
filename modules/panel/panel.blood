@@ -14,6 +14,8 @@ pub enum Event {
     Typed { text: str }
     /// Enter, Backspace, Delete, Tab, Left, Right, Up, Down, Home, End, or a shortcut such as ctrl+z.
     Key { name: str }
+    /// The live text this panel gets has changed, if it has a `from`.
+    Fresh { text: str }
     /// The time asked for with `Picture.again` has come.
     Tick
 }

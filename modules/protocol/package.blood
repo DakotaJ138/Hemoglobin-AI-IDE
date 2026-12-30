@@ -3,6 +3,7 @@ Package {
     version: "0.1.0"
     deps: [
         Dep { name: "workspace", source: .Path { path: "../workspace" } }
+        Dep { name: "tasks", source: .Path { path: "../tasks" } }
         Dep { name: "panel", source: .Path { path: "../panel" } }
     ]
 }

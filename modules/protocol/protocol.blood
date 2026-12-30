@@ -13,7 +13,7 @@ pub struct Message {
 
 /// One thing Claude did, for the Activity panel.
 @derive(std.Json, Eq, Show)
-pub struct Task {
+pub struct Step {
     pub text: str
     pub done: bool
     pub failed: bool = false
@@ -31,6 +31,28 @@ pub struct Made {
     pub trouble: str = ""
 }
 
+/// Something Claude may only do if the person allows it. The Shell draws it itself, outside the
+/// workspace, so nothing Claude makes can look like it.
+@derive(std.Json, Eq, Show)
+pub struct Ask {
+    pub id: u64
+    /// What it is for, such as the task's title.
+    pub purpose: str
+    /// The exact command, path or address.
+    pub what: str
+    /// Why it is asked and what it can do.
+    pub effect: str
+    /// What "always" would allow in this project, or empty when it can only be allowed once.
+    pub kind: str
+}
+
+@derive(std.Json, Eq, Show, Copy)
+pub enum Reply { Once, Always, No }
+
+/// The words behind a panel's `from`.
+@derive(std.Json, Eq, Show)
+pub struct Feed { pub from: str, pub text: str }
+
 /// Where a panel is in a picture of the window, all in points.
 @derive(std.Json, Eq, Show, Copy)
 pub struct Area { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
@@ -42,11 +64,17 @@ pub struct Screen {
     pub can_undo: bool = false
     pub messages: Vec<Message> = []
     pub partial: str = ""
-    pub tasks: Vec<Task> = []
+    pub steps: Vec<Step> = []
     pub busy: bool = false
     pub draft: str = ""
     pub made: Vec<Made> = []
+    pub work: tasks.Board = tasks.Board {}
+    pub asks: Vec<Ask> = []
+    pub feeds: Vec<Feed> = []
 }
+
+/// Whether there is anything Stop would stop.
+pub fn Screen.active(s: Screen) -> bool { s.busy || s.work.running() is .Some(_) }
 
 @derive(std.Json, Eq, Show)
 pub enum ToShell {
@@ -55,12 +83,18 @@ pub enum ToShell {
     Said(Message)
     /// More of the reply Claude is writing.
     Partial(str)
-    TaskStarted(str)
-    /// The last started task ended.
-    TaskEnded { failed: bool }
+    StepStarted(str)
+    /// The last started step ended.
+    StepEnded { failed: bool }
     Busy(bool)
     /// A made panel is new or has changed.
     Made(Made)
+    /// A task is new or has changed.
+    Work(tasks.Task)
+    Asked(Ask)
+    /// A question is answered or no longer needed.
+    AskGone(u64)
+    Feed(Feed)
     /// Save a picture of the window to `path`, for Claude. `id` is the panel to find in it, or empty.
     Look { path: str, id: str }
 }
@@ -73,6 +107,7 @@ pub enum ToCore {
     Draft(str)
     Stop
     Undo
+    Answer { id: u64, reply: Reply }
     Closed
     /// A made panel has drawn itself for the first time.
     Running(str)
@@ -90,15 +125,22 @@ pub fn Screen.take(mut s: Screen, message: ToShell) {
         .Layout { doc, can_undo } => { s.doc = doc.clone(); s.can_undo = can_undo },
         .Said(m) => { s.messages.push(m.clone()); if m.by == .Claude { s.partial = "" } },
         .Partial(text) => s.partial.push(text),
-        .TaskStarted(text) => s.tasks.push(Task { text: text.clone(), done: false }),
-        .TaskEnded { failed } => if s.tasks.len() > 0 {
-            let last = s.tasks.len() - 1
-            s.tasks[last].done = true
-            s.tasks[last].failed = failed
+        .StepStarted(text) => s.steps.push(Step { text: text.clone(), done: false }),
+        .StepEnded { failed } => if s.steps.len() > 0 {
+            let last = s.steps.len() - 1
+            s.steps[last].done = true
+            s.steps[last].failed = failed
         },
         .Made(m) => {
             for i in 0..s.made.len() { if s.made[i].id == m.id { s.made[i] = m.clone(); return } }
             s.made.push(m.clone())
+        },
+        .Work(t) => s.work.replay(t),
+        .Asked(a) => s.asks.push(a.clone()),
+        .AskGone(id) => for i in 0..s.asks.len() { if s.asks[i].id == id { let _ = try s.asks.remove(i); return } },
+        .Feed(f) => {
+            for i in 0..s.feeds.len() { if s.feeds[i].from == f.from { s.feeds[i] = f.clone(); return } }
+            s.feeds.push(f.clone())
         },
         .Look { .. } => {},
         .Busy(on) => { s.busy = on; if !on { s.partial = "" } },

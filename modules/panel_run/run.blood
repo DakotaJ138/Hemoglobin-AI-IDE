@@ -21,7 +21,7 @@ pub fn run<S: std.Json + std.Clone + std.Storable>(first: S, draw: |S, mut panel
                 // A state written by an older version of this panel may not fit any more.
                 .Kept(json) => if (try std.json.decode<S>(json)).ok() is .Some(old) { s = old; kept = json.clone() },
                 .On(e) => {
-                    if !(e is .Drag { .. } | .Tick) { settled = true }
+                    if !(e is .Drag { .. } | .Tick | .Fresh { .. }) { settled = true }
                     on(mut s, e)
                 },
             }

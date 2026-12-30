@@ -63,7 +63,8 @@ Tools run inside Core and travel over the same pipe, so no local server or port 
 
 | Group | Tools |
 |---|---|
-| Workspace | `workspace_get`, `workspace_apply`, `workspace_undo`, `layout_save`, `layout_load`, `tool_create` |
+| Workspace | `workspace_get`, `workspace_apply`, `workspace_undo`, `layout_save`, `layout_load`, `layout_list` |
+| Panels | `panel_make`, `panel_read`, `look` (a picture of the window or one panel) |
 | Tasks | `task_list`, `task_create`, `task_update`, `task_pause`, `task_resume`, `task_cancel` |
 | Running software | `run_build`, `run_tests`, `run_start`, `run_stop`, `logs_read` |
 | Preview and engines | `preview_look` (image), `engine_describe`, `engine_get`, `engine_set`, `engine_step`, `engine_observe` |
@@ -72,6 +73,8 @@ Tools run inside Core and travel over the same pipe, so no local server or port 
 | Asking the user | `ask_user`, `request_approval` |
 
 File editing, search and commands use Claude Code's own tools, filtered by our [policy](11-security-and-permissions.md). Avoid blanket pre-approval: a tool allowed in advance skips the permission question.
+
+**Built so far:** the workspace, panel and task functions for the conversation, and `task_report` for the worker. Builds and tests run as ordinary commands of the worker, and checkpoints are made by Core itself, so neither needs a function.
 
 Keep the list small. Engines do not add tools of their own; Claude discovers their objects with `engine_describe`.
 

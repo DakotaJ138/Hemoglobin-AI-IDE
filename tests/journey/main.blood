@@ -1,6 +1,8 @@
 /// The whole first journey without a screen or an account: real Core, real Claude Code, the
 /// stand-in API, and this program playing the window.
 ///
+/// `hemoglobin-shell interrupt` instead interrupts tasks 20 times at random moments.
+///
 /// Build it as `hemoglobin-shell` beside `hemoglobin` and `standin`, then run it. Core starts it
 /// again as the window.
 namespace journey
@@ -62,7 +64,7 @@ fn act(life: u64, journal: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sy
     if life == 2 {
         need(p.screen.doc.root.children[0].id == "notes" && p.screen.draft == "half a sent" && p.screen.messages.len() == 2, "the window returns unchanged")?
         p.tell(.Say("Please remove the conversation"))
-        p.until("a refused change") { _, m => m is .TaskEnded { failed } && failed }?
+        p.until("a refused change") { _, m => m is .StepEnded { failed } && failed }?
         p.until("the end of the refused turn") { _, m => idle(m) }?
         need(last_text(p.screen) == "That is not allowed.", "Claude reads the reason")?
         p.tell(.Say("Now count slowly"))
@@ -83,6 +85,17 @@ fn act(life: u64, journal: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sy
         return "life 2 ok, stopped in $ms ms"
     }
     need(p.screen.doc.root.children.len() == 2 && p.screen.messages.len() > 6, "a restart brings back the layout and the conversation")?
+    p.tell(.Say("Install it"))
+    p.until("a question") { p, _ => !p.screen.asks.is_empty() && p.screen.work.list[0].phase == .Waiting }?
+    need(p.screen.asks[0].what == "Bash: npm install cowsay" && p.screen.asks[0].kind.is_empty() && p.screen.work.list[0].phase == .Waiting, "it asks for exactly that command")?
+    p.tell(.Answer { id: p.screen.asks[0].id, reply: .No })
+    p.until("the worker being stuck") { p, _ => p.screen.work.list[0].phase == .Paused }?
+    need(p.screen.work.list[0].note == "I need cowsay." && p.screen.asks.is_empty(), "a refusal is respected")?
+    p.tell(.Say("Give me a whiteboard"))
+    p.until("a panel made on request") { p, m => m is .Made(_) && !p.screen.made[0].program.is_empty() }?
+    p.tell(.Running("board"))
+    p.until("the panel in the window") { _, m => idle(m) }?
+    need(last_text(p.screen) == "Your whiteboard is ready." && p.screen.doc.root.find("board") is .Some(_), "the panel is in the window, not '${last_text(p.screen)}'")?
     p.tell(.Say("Hello"))
     p.until("a reply after the restart") { _, m => idle(m) }?
     need(last_text(p.screen).starts_with("Hello."), "the same conversation continues, not '${last_text(p.screen)}'")?
@@ -98,7 +111,13 @@ fn play_window(journal: str) -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys
     status
 }
 
-fn drive(here: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+fn with_arg(program: str, arg: str) -> std.sys.Command {
+    let cmd = std.sys.command(program)
+    cmd.args = [arg.clone()]
+    cmd
+}
+
+fn drive(here: str, mode: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
     let dir = std.r#test.TempDir.with_prefix("journey")?
     defer std.r#test.TempDir.close_quiet(move dir)
     let end = if std.os.target() is .Windows { ".exe" } else { "" }
@@ -107,18 +126,19 @@ fn drive(here: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, st
     let project = dir.join("project")?
     let journal = dir.join("journal.txt")?
     std.sys.Fs.make_dir_all(project)?
-    let api = std.sys.spawn_io(std.sys.command(standin), std.sys.SpawnOptions.piped())?
+    let api = std.sys.spawn_io(with_arg(standin, project), std.sys.SpawnOptions.piped())?
     defer std.sys.IoChild.abort(move api)
     let said = std.bytes.Bytes.new()
     let _ = api.read_stdout_some(mut said)?
     let port = "${(said.to_str() catch { std.Malformed { .. } => "" }).trim()}"
     let env: Vec<str> = [
         "ANTHROPIC_BASE_URL=http://127.0.0.1:$port", "ANTHROPIC_API_KEY=sk-ant-not-a-key", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
-        "CLAUDE_CONFIG_DIR=${dir.join("claude")?}", "HOME=${dir.path()}", "JOURNEY_JOURNAL=$journal",
+        "CLAUDE_CONFIG_DIR=${dir.join("claude")?}", "HOME=${dir.path()}", "JOURNEY_JOURNAL=$journal", "JOURNEY_MODE=$mode", "JOURNEY_PROJECT=$project",
     ]
-    for name in ["PATH", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "COMSPEC", "PATHEXT"] {
+    for name in ["PATH", "BLOOD_CC", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "SystemDrive", "VCINSTALLDIR", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "COMSPEC", "PATHEXT"] {
         if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
     }
+    if mode == "interrupt" { return interrupt_all(program, project, journal, env)? }
     for _ in 0..2u64 {
         let cmd = std.sys.command(program)
         cmd.args = [project.clone()]
@@ -137,7 +157,7 @@ fn drive(here: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, st
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        if std.sys.Env.var("JOURNEY_JOURNAL") is .Some(journal) { return play_window(journal) }
-        try { if drive(std.path.parent_in(std.path.host_flavor(), std.sys.Process.self_path()?) ?? ".")? { 0 } else { 1 } } catch { e => { std.sys.Stdio.eprintln("$e"); 1 } }
+        if std.sys.Env.var("JOURNEY_JOURNAL") is .Some(journal) { return if std.sys.Env.var("JOURNEY_MODE") == .Some("interrupt") { play_interrupter(journal) } else { play_window(journal) } }
+        try { if drive(std.path.parent_in(std.path.host_flavor(), std.sys.Process.self_path()?) ?? ".", std.sys.Env.arg(0) ?? "")? { 0 } else { 1 } } catch { e => { std.sys.Stdio.eprintln("$e"); 1 } }
     }
 }

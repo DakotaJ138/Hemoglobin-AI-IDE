@@ -1,0 +1,489 @@
+/// Tasks: starting the worker, stopping it at any moment without losing work, checking what it
+/// did, and asking the person before anything risky. Every change of a task is logged whole, so
+/// a restart knows where each one stood.
+namespace core
+
+/// How long the worker may take to accept an interruption before its process is ended instead.
+const HALT_NS: u64 = 2_000_000_000
+const CHECK_NS: u64 = 600_000_000_000
+
+/// Why the worker is being interrupted, and so what comes after.
+enum Halt {
+    Pause
+    Cancel { undo: bool }
+    /// Go on in the same session with these words.
+    Say(str)
+}
+
+/// The worker's current turn.
+struct Shift {
+    /// The task's id, or 0.
+    task: u64 = 0
+    halt: Option<Halt> = .None
+    until: u64 = 0
+    /// What the worker reported: whether it is ready, and its note.
+    ready: Option<(bool, str)> = .None
+}
+
+/// A question that waits for the person, with what to answer to whom.
+pub struct Pending {
+    pub id: u64
+    pub worker: bool
+    /// Claude Code's request, or empty when it is about running a task's check.
+    pub request: str
+    pub input: std.json.Value
+    pub kind: str
+}
+
+/// Records a task after a change and shows it.
+fn State.save_task(mut s: State, at: u64) {
+    let t = s.screen.work.list[at].clone()
+    s.to_log.push(("task", std.json.encode(t)))
+    s.show(.Work(t))
+    s.stale = true
+}
+
+/// Moves a task on, if that step is allowed.
+fn State.phase(mut s: State, at: u64, to: tasks.Phase) -> bool {
+    if !s.screen.work.set(at, to) { return false }
+    s.save_task(at)
+    true
+}
+
+/// Tells the person, and Claude with the person's next words.
+fn State.tell_both(mut s: State, words: str) {
+    s.said(.Note, words)
+    s.news.push(words.clone())
+}
+
+fn State.now_saved(mut s: State, label: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    s.saves.save(label) catch { checkpoints.Failed { reason } => { s.said(.Note, "The files could not be saved for going back: $reason"); "" } }
+}
+
+/// What a task's worker is told when it starts or goes on.
+fn brief(t: tasks.Task, fresh: bool, changed: Vec<str>) -> str {
+    let out = if fresh { "Your task: ${t.title}\n\n${t.goal}" } else { "Go on with your task after an interruption: ${t.title}\n\n${t.goal}" }
+    if !fresh && !t.note.is_empty() { out.push("\n\nWhen it stopped: ${t.note}") }
+    if !changed.is_empty() {
+        let some: Vec<str> = []
+        for i in 0..changed.len() { if i < 30 { some.push(changed[i].clone()) } }
+        out.push("\n\nFiles changed since you stopped, not by you: ${std.text.join(some, ", ")}${if changed.len() > 30 { " and more" } else { "" }}")
+    }
+    if !t.check.is_empty() { out.push("\n\nHemoglobin will check it with: ${std.text.join(t.check, " ")}") }
+    out
+}
+
+fn end_hand(mut hand: Vec<Child>) needs { std.sys.Process } {
+    if move (try hand.pop_linear()).ok() is .Some(old) { stop_child(move old) }
+}
+
+/// Starts the next waiting task when nothing else runs.
+fn start_next(setup: Setup, mut s: State, mut hand: Vec<Child>, mut shift: Shift) needs { std.sys.Fs, std.sys.Process } {
+    if !hand.is_empty() || s.screen.work.running() is .Some(_) { return }
+    let .Some(at) = s.screen.work.next_planned() else { return }
+    let title = s.screen.work.list[at].title.clone()
+    let now = s.saves.save("Before: $title") catch {
+        checkpoints.Failed { reason } => {
+            s.screen.work.list[at].note = "Not started, because the files can't be saved first: $reason"
+            let _ = s.phase(at, .Paused)
+            s.tell_both("'$title' was not started, because the project's files can't be saved first. $reason")
+            return
+        },
+    }
+    let fresh = s.screen.work.list[at].before.is_empty()
+    let changed: Vec<str> = if fresh || s.screen.work.list[at].after.is_empty() { [] } else { s.saves.changed(s.screen.work.list[at].after) ?? [] }
+    if fresh { s.screen.work.list[at].before = now }
+    let t = s.screen.work.list[at].clone()
+    if move start_session(setup, .Work, t.session) is .Some(c) { hand.push_linear(move c) } else {
+        s.screen.work.list[at].note = "Claude Code didn't start."
+        let _ = s.phase(at, .Paused)
+        s.tell_both("'$title' was not started, because Claude Code didn't start.")
+        return
+    }
+    s.screen.work.list[at].limit = t.tokens + tasks.ALLOWANCE
+    hand[0].write(agents.say(brief(t, fresh, changed)))
+    shift = Shift { task: t.id }
+    let _ = s.phase(at, .Active)
+}
+
+/// Takes back the questions of the worker or of the conversation, refusing what they asked for.
+fn State.drop_asks(mut s: State, worker: bool, mut to: Vec<Child>, why: str) {
+    let i: u64 = 0
+    while i < s.pending.len() {
+        if s.pending[i].worker != worker { i += 1; continue }
+        let old = s.pending.remove(i) catch { NotFound { .. } => return }
+        if !old.request.is_empty() && !to.is_empty() { to[0].write(agents.deny(old.request, why)) }
+        s.show(.AskGone(old.id))
+    }
+}
+
+fn stop_checks(mut jobs: Vec<Job>) needs { std.sys.Process } {
+    let i: u64 = 0
+    while i < jobs.len() {
+        if !(jobs[i].kind is .Check { .. }) { i += 1; continue }
+        if move (try jobs.swap_remove(i)).ok() is .Some(j) { stop_job(move j) }
+    }
+}
+
+/// Interrupts the running task. What comes after happens in `wrap_up`, once the worker has stopped.
+fn halt(mut s: State, mut hand: Vec<Child>, mut shift: Shift, mut jobs: Vec<Job>, why: Halt) needs { std.sys.Process, std.sys.Clock } {
+    let .Some(at) = s.screen.work.running() else { return }
+    let checking = s.screen.work.list[at].phase == .Checking
+    s.drop_asks(true, mut hand, "The person stopped this.")
+    stop_checks(mut jobs)
+    match why {
+        .Pause => { let _ = s.phase(at, .Paused) },
+        .Cancel { .. } => { let _ = s.phase(at, .Cancelled) },
+        .Say(_) => if s.screen.work.list[at].phase != .Active { let _ = s.phase(at, .Active) },
+    }
+    shift.halt = .Some(why.clone())
+    // Between turns there is nothing to interrupt.
+    shift.until = std.sys.Clock.now() + (if checking || shift.ready is .Some(_) { 0 } else { HALT_NS })
+    if !hand.is_empty() { hand[0].write(agents.interrupt("halt")) }
+}
+
+/// The worker has stopped after `halt`: saves the files and does what the interruption was for.
+/// `alive` tells whether its process can take more words.
+fn wrap_up(mut s: State, mut hand: Vec<Child>, mut shift: Shift, alive: bool) needs { std.sys.Fs, std.sys.Process } {
+    let why = shift.halt.take()
+    let .Some(at) = s.screen.work.find(shift.task) else { return }
+    let title = s.screen.work.list[at].title.clone()
+    shift.ready = .None
+    match why {
+        .Some(.Say(words)) => {
+            if alive { hand[0].write(agents.say(words)); return }
+            // A new process goes on with the session; the words are part of the goal by now.
+            end_hand(mut hand)
+            let _ = s.phase(at, .Planned)
+        },
+        .Some(.Cancel { undo }) => {
+            end_hand(mut hand)
+            s.screen.work.list[at].after = s.now_saved("Cancelled: $title")
+            s.save_task(at)
+            if undo { s.go_back(s.screen.work.list[at].before.clone()) }
+        },
+        _ => {
+            end_hand(mut hand)
+            s.screen.work.list[at].after = s.now_saved("Paused: $title")
+            s.save_task(at)
+        },
+    }
+}
+
+/// Puts the project's files back to a checkpoint.
+fn State.go_back(mut s: State, id: str) needs { std.sys.Fs, std.sys.Process } {
+    if id.is_empty() { return }
+    let _ = s.saves.back(id) catch { checkpoints.Failed { reason } => { s.said(.Note, "The files could not be put back: $reason"); return } }
+    s.stale = true
+}
+
+/// Pauses the running task for a reason of its own, not because someone asked.
+fn give_up(mut s: State, mut hand: Vec<Child>, mut shift: Shift, at: u64, to: tasks.Phase, note: str, words: str) needs { std.sys.Fs, std.sys.Process } {
+    end_hand(mut hand)
+    s.drop_asks(true, mut hand, "")
+    let title = s.screen.work.list[at].title.clone()
+    s.screen.work.list[at].note = note.clone()
+    s.screen.work.list[at].after = s.now_saved("Stopped: $title")
+    let _ = s.phase(at, to)
+    shift = Shift {}
+    s.tell_both(words)
+}
+
+/// Adds the worker's doings to the log that a panel can follow.
+fn State.note_work(mut s: State, line: str) {
+    s.work_log.push(if line.len() > 2000 { "${line[0..line.floor_char_boundary(2000)]}..." } else { line.clone() })
+    while s.work_log.len() > 300 { let _ = try s.work_log.remove(0) }
+    s.stale = true
+}
+
+/// Acts on one line from the worker.
+fn hear_worker(setup: Setup, mut s: State, mut hand: Vec<Child>, mut shift: Shift, mut jobs: Vec<Job>, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let .Some(at) = s.screen.work.find(shift.task) else { return }
+    match agents.read(text) {
+        .Session(id) => if s.screen.work.list[at].session != id { s.screen.work.list[at].session = id.clone(); s.save_task(at) },
+        .Used(n) => {
+            s.screen.work.list[at].tokens += n
+            let t = s.screen.work.list[at].clone()
+            if t.limit > 0 && t.tokens > t.limit && t.phase == .Active && shift.halt is .None {
+                give_up(mut s, mut hand, mut shift, at, .Paused, "It had used ${t.tokens} tokens.", "'${t.title}' is paused, because it has used ${t.tokens / 1000} thousand tokens. Nothing is lost. Say so if it should go on.")
+            }
+        },
+        .Said(words) => {
+            s.note_work(words)
+            s.screen.work.list[at].note = if words.len() > 600 { "${words[0..words.floor_char_boundary(600)]}..." } else { words.clone() }
+        },
+        .Did { tool, target } => {
+            s.note_work("$tool $target")
+            s.show(.StepStarted("$tool ${short(within(setup.root, target))}"))
+        },
+        .Result { text: gave, failed } => { s.note_work(gave); s.show(.StepEnded { failed }) },
+        .MayUse { request, tool, input } => {
+            if shift.halt is .Some(_) { hand[0].write(agents.deny(request, "The person stopped this.")); return }
+            may_use(setup, mut s, mut hand[0], true, request, tool, input)
+            if !s.pending.is_empty() && s.pending[s.pending.len() - 1].worker { let _ = s.phase(at, .Waiting) }
+        },
+        .Unknown { request } => hand[0].write(agents.refuse(request)),
+        .Tool { request, message } => match agents.tool_step(.Work, message) {
+            .Reply(answer) => hand[0].write(agents.tool_reply(request, answer)),
+            .Call { id, arguments, .. } => {
+                if shift.halt is .None { shift.ready = .Some((agents.text_of(arguments, "state") == "ready", agents.text_of(arguments, "note"))) }
+                hand[0].write(agents.tool_reply(request, agents.tool_result(id, "Noted. End your turn now.", false)))
+            },
+        },
+        .Finished { error } => {
+            if shift.halt is .Some(_) { wrap_up(mut s, mut hand, mut shift, true); return }
+            let title = s.screen.work.list[at].title.clone()
+            if !error.is_empty() { give_up(mut s, mut hand, mut shift, at, .Paused, error, "'$title' is paused: $error"); return }
+            let said = shift.ready.take()
+            match said {
+                .Some((true, note)) => {
+                    s.screen.work.list[at].note = note.clone()
+                    if s.screen.work.list[at].check.is_empty() { complete(mut s, mut hand, mut shift, at, .Unverified) }
+                    else { shift.ready = .Some((true, note.clone())); check(setup, mut s, mut jobs, at) }
+                },
+                .Some((false, note)) => give_up(mut s, mut hand, mut shift, at, .Paused, note, "'$title' needs you: $note"),
+                // Ending a turn is not being done.
+                .None => { let last = s.screen.work.list[at].note.clone(); give_up(mut s, mut hand, mut shift, at, .Paused, last, "'$title' stopped before it was done. $last") },
+            }
+        },
+        .Partial(_) | .Other => {},
+    }
+}
+
+/// A path as seen from the project's folder.
+fn within(root: str, path: str) -> str {
+    if path.len() > root.len() + 1 && path.starts_with(root) { "${path[root.len() + 1..path.len()]}" } else { path.clone() }
+}
+
+fn short(target: str) -> str { if target.len() > 80 { "${target[0..target.floor_char_boundary(80)]}..." } else { target.clone() } }
+
+/// Decides on one of Claude Code's own tools: allows it, refuses it, or asks the person.
+fn may_use(setup: Setup, mut s: State, mut c: Child, worker: bool, request: str, tool: str, input: std.json.Value) {
+    let target = agents.target_of(input)
+    match policy.judge(setup.root, std.os.target() is .Windows, tool, target, s.allowed) {
+        .Allow => c.write(agents.allow(request, input)),
+        .Never { why } => c.write(agents.deny(request, why)),
+        .Ask { kind } => s.ask(worker, request, input, "$tool: $target", effect_of(tool), kind),
+    }
+}
+
+fn effect_of(tool: str) -> str {
+    match tool {
+        "Bash" | "PowerShell" => "Runs this command on your computer with your rights. The project's files are saved first and can be put back; anything else it does can't.",
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => "Changes a file outside the project. Hemoglobin can't undo that.",
+        "Read" | "Glob" | "Grep" => "Reads outside the project. What it finds is sent to Claude.",
+        _ => "Lets Claude use this once.",
+    }
+}
+
+fn State.ask(mut s: State, worker: bool, request: str, input: std.json.Value, what: str, effect: str, kind: str) {
+    s.last_ask += 1
+    let purpose = if worker && s.screen.work.running() is .Some(at) { s.screen.work.list[at].title.clone() } else { "Conversation" }
+    s.pending.push(Pending { id: s.last_ask, worker, request: request.clone(), input: input.clone(), kind: kind.clone() })
+    s.show(.Asked(protocol.Ask { id: s.last_ask, purpose, what: what.clone(), effect: effect.clone(), kind: kind.clone() }))
+}
+
+/// The person answered a question.
+fn answered(setup: Setup, mut s: State, mut talk: Vec<Child>, mut hand: Vec<Child>, mut jobs: Vec<Job>, id: u64, reply: protocol.Reply) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let found: Option<Pending> = .None
+    for i in 0..s.pending.len() { if s.pending[i].id == id { found = (try s.pending.remove(i)).ok(); break } }
+    let .Some(p) = found else { return }
+    s.show(.AskGone(id))
+    s.to_log.push(("answer", "$id $reply ${p.input.encode()}"))
+    if reply == .Always && !p.kind.is_empty() { s.allowed.push(p.kind.clone()); s.to_log.push(("allowed", p.kind.clone())) }
+    let yes = reply != .No
+    let left = false
+    for other in s.pending { if other.worker { left = true } }
+    if !p.worker {
+        if !talk.is_empty() { talk[0].write(if yes { agents.allow(p.request, p.input) } else { agents.deny(p.request, NO) }) }
+        return
+    }
+    let .Some(at) = s.screen.work.running() else { return }
+    if p.request.is_empty() {
+        if yes { run_check(setup, mut s, mut jobs, at); return }
+        s.drop_asks(true, mut hand, NO)
+        complete_note(mut s, at)
+        complete(mut s, mut hand, mut Shift {}, at, .Unverified)
+        return
+    }
+    if yes { let _ = s.now_saved("Before something you allowed") }
+    if !left { let _ = s.phase(at, .Active) }
+    if !hand.is_empty() { hand[0].write(if yes { agents.allow(p.request, p.input) } else { agents.deny(p.request, NO) }) }
+}
+
+const NO: str = "The person said no. Don't look for a way around it: go on without it, or report that you are stuck."
+
+fn complete_note(mut s: State, at: u64) { s.screen.work.list[at].note.push(" The check was not allowed to run.") }
+
+/// Runs the task's check, after asking when it isn't an ordinary command.
+fn check(setup: Setup, mut s: State, mut jobs: Vec<Job>, at: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let command = std.text.join(s.screen.work.list[at].check, " ")
+    match policy.judge(setup.root, std.os.target() is .Windows, "Bash", command, s.allowed) {
+        .Allow => run_check(setup, mut s, mut jobs, at),
+        _ => {
+            let _ = s.phase(at, .Waiting)
+            // Kinds from a command with special characters can't be remembered.
+            let kind = match policy.judge(setup.root, false, "Bash", command, s.allowed) { .Ask { kind: k } => k.clone(), _ => "" }
+            s.ask(true, "", .Null, "Check: $command", "Runs this command to see whether the task is done.", kind)
+        },
+    }
+}
+
+fn run_check(setup: Setup, mut s: State, mut jobs: Vec<Job>, at: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if s.screen.work.list[at].phase == .Waiting { let _ = s.phase(at, .Active) }
+    let _ = s.phase(at, .Checking)
+    let words = s.screen.work.list[at].check.clone()
+    let cmd = std.sys.command(words[0])
+    for w in words[1..words.len()] { cmd.args.push(w.clone()) }
+    cmd.cwd = setup.folder.clone()
+    cmd.env = .Some(setup.plain_env.clone())
+    s.note_work("Check: ${std.text.join(words, " ")}")
+    let id = s.screen.work.list[at].id
+    let child = Child.start(cmd) catch { std.sys.IoError { path, kind } => { s.failed_start = "$path: $kind"; return } }
+    jobs.push_linear(Job { child: move child, kind: .Check { task: id }, until: std.sys.Clock.now() + CHECK_NS, said: "" })
+}
+
+/// A task's check ended.
+fn checked(mut s: State, mut hand: Vec<Child>, mut shift: Shift, task: u64, good: bool, said: str) needs { std.sys.Fs, std.sys.Process } {
+    let .Some(at) = s.screen.work.find(task) else { return }
+    if s.screen.work.list[at].phase != .Checking { return }
+    s.note_work(said)
+    if good { complete(mut s, mut hand, mut shift, at, .Completed); return }
+    s.screen.work.list[at].failed_checks += 1
+    let title = s.screen.work.list[at].title.clone()
+    // The end of the output says most.
+    let end = if said.len() > 3000 { "...${said[said.floor_char_boundary(said.len() - 3000)..said.len()]}" } else { said.clone() }
+    if s.screen.work.list[at].failed_checks >= tasks.MAX_FAILED_CHECKS || hand.is_empty() {
+        let line: str = "${end.trim()}"
+        give_up(mut s, mut hand, mut shift, at, .Failed, "Its check failed ${s.screen.work.list[at].failed_checks} times. $end", "'$title' didn't work: its check failed ${s.screen.work.list[at].failed_checks} times. ${short(line)}")
+        return
+    }
+    shift.ready = .None
+    let _ = s.phase(at, .Active)
+    hand[0].write(agents.say("The check failed. Correct it and report again.\n\n$end"))
+}
+
+fn complete(mut s: State, mut hand: Vec<Child>, mut shift: Shift, at: u64, to: tasks.Phase) needs { std.sys.Fs, std.sys.Process } {
+    let t = s.screen.work.list[at].clone()
+    s.screen.work.list[at].failed_checks = 0
+    let words = if to == .Completed { "'${t.title}' is done, and its check passed (${std.text.join(t.check, " ")}). ${t.note}" } else { "'${t.title}' is done, but nothing checked it. ${t.note}" }
+    give_up(mut s, mut hand, mut shift, at, to, t.note, words)
+}
+
+/// Marks what was running when Hemoglobin ended. Returns whether there was anything.
+fn State.cut_off(mut s: State) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let cut = s.screen.work.interrupt_all()
+    for at in cut {
+        let title = s.screen.work.list[at].title.clone()
+        s.screen.work.list[at].after = s.now_saved("Interrupted: $title")
+        s.save_task(at)
+        s.tell_both("Hemoglobin closed while '$title' was being worked on. Its files are saved. Say so when it should go on.")
+    }
+    !cut.is_empty()
+}
+
+/// The functions about tasks, for the conversation.
+fn task_call(mut s: State, mut hand: Vec<Child>, mut shift: Shift, mut jobs: Vec<Job>, name: str, arguments: std.json.Value) -> Result<str, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if name == "task_list" {
+        let lines: Vec<str> = []
+        for t in s.screen.work.list { lines.push(t.line()) }
+        return .Ok(if lines.is_empty() { "No tasks yet." } else { std.text.join(lines, "\n") })
+    }
+    let command: Vec<str> = []
+    let has_check = false
+    if arguments.get_view("check") is .Some(list) {
+        has_check = true
+        for i in 0..list.len() { if list.at_view(i) is .Some(w) { command.push(w.as_str() ?? "") } }
+    }
+    if name == "task_create" {
+        let title = agents.text_of(arguments, "title")
+        let goal = agents.text_of(arguments, "goal")
+        if title.trim().is_empty() || goal.trim().is_empty() { return .Err("A task needs a title and a goal.") }
+        let id = s.screen.work.add(title, goal, command)
+        s.save_task(id - 1)
+        return .Ok("Task $id is ${if s.screen.work.running() is .Some(_) { "waiting for the running one" } else { "starting" }}. You will be told how it ends.")
+    }
+    let id = if arguments.get_view("id") is .Some(n) { n.as_u64() ?? 0 } else { 0 }
+    let .Some(at) = s.screen.work.find(id) else { return .Err("There is no task $id. Use task_list.") }
+    let running = s.screen.work.running() == .Some(at)
+    match name {
+        "task_update" => {
+            let words = agents.text_of(arguments, "words")
+            if words.trim().is_empty() { return .Err("Say what should change.") }
+            s.screen.work.list[at].goal.push("\n\nThe person said later: $words")
+            if has_check { s.screen.work.list[at].check = command }
+            s.screen.work.list[at].failed_checks = 0
+            s.save_task(at)
+            if running {
+                halt(mut s, mut hand, mut shift, mut jobs, .Say("The person changed the task: $words${if has_check { "\n\nHemoglobin will now check it with: ${std.text.join(s.screen.work.list[at].check, " ")}" } else { "" }}"))
+                return .Ok("The worker is being redirected.")
+            }
+            let _ = s.phase(at, .Planned)
+            .Ok("Noted. ${s.screen.work.list[at].line()}")
+        },
+        "task_pause" => {
+            if !running {
+                if s.screen.work.list[at].phase == .Planned { let _ = s.phase(at, .Paused); return .Ok("Paused.") }
+                return .Err("It isn't running. ${s.screen.work.list[at].line()}")
+            }
+            halt(mut s, mut hand, mut shift, mut jobs, .Pause)
+            .Ok("Paused. Its files are kept.")
+        },
+        "task_resume" => {
+            if running || s.screen.work.list[at].phase == .Planned { return .Err("It is already going. ${s.screen.work.list[at].line()}") }
+            s.screen.work.list[at].failed_checks = 0
+            if s.phase(at, .Planned) { .Ok("It goes on.") } else { .Err("It can't go on. ${s.screen.work.list[at].line()}") }
+        },
+        "task_cancel" => {
+            let undo = if arguments.get_view("undo") is .Some(u) { u.as_bool() ?? false } else { false }
+            if running { halt(mut s, mut hand, mut shift, mut jobs, .Cancel { undo }); return .Ok(if undo { "Cancelled. Its files are being put back." } else { "Cancelled. Its files are kept." }) }
+            if undo {
+                // Going back would also undo what the running task did.
+                if !hand.is_empty() { return .Err("Another task is running. Pause it first, then cancel this one.") }
+                s.go_back(s.screen.work.list[at].before.clone())
+            }
+            let _ = s.phase(at, .Cancelled)
+            .Ok(if undo { "Cancelled, and the files are as before it began." } else { "Cancelled." })
+        },
+        _ => .Err("There is no function called '$name'."),
+    }
+}
+
+/// Brings the live text of panels up to date.
+fn State.refresh(mut s: State, setup: Setup) needs { std.sys.Fs, std.sys.Process } {
+    let wanted: Vec<str> = []
+    find_feeds(s.desk.now.root, mut wanted)
+    for from in wanted {
+        let text = if from == "log" { newest_first(s.work_log) } else if from == "changes" { s.changes() } else {
+            let path = from[5..from.len()].clone()
+            if policy.judge(setup.root, std.os.target() is .Windows, "Read", path, []) == .Allow { std.sys.Fs.read_text(std.path.join(setup.folder, path)) ?? "$path can't be read." } else { "$path is outside the project." }
+        }
+        if text.len() > FEED_BYTES { text = "${text[0..text.floor_char_boundary(FEED_BYTES)]}\n..." }
+        let same = false
+        for f in s.screen.feeds { if f.from == from && f.text == text { same = true } }
+        if !same { s.show(.Feed(protocol.Feed { from: from.clone(), text })) }
+    }
+}
+
+/// So the latest is in view without scrolling, as in the Activity panel.
+fn newest_first(log: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for i in 0..log.len() { out.push(log[log.len() - 1 - i].clone()) }
+    std.text.join(out, "\n")
+}
+
+const FEED_BYTES: u64 = 40_000
+
+fn find_feeds(p: workspace.Panel, mut out: Vec<str>) {
+    if !p.from.is_empty() && !p.hidden && !out.contains(p.from) { out.push(p.from.clone()) }
+    for c in p.children { find_feeds(c, mut out) }
+}
+
+fn State.changes(s: State) -> str needs { std.sys.Process } {
+    let since = ""
+    for t in s.screen.work.list { if !t.before.is_empty() { since = t.before.clone() } }
+    if s.screen.work.running() is .Some(at) { since = s.screen.work.list[at].before.clone() }
+    if since.is_empty() { return "Nothing has been changed yet." }
+    let text = s.saves.diff(since) catch { checkpoints.Failed { reason } => reason.clone() }
+    if text.is_empty() { "Nothing has been changed." } else { text }
+}

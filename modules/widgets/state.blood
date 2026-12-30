@@ -91,7 +91,11 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.field.set("")
             s.out.push(.Say(words))
         },
-        .Stop => if s.screen.busy { s.out.push(.Stop) },
+        .Answer { id, reply } => {
+            s.out.push(.Answer { id, reply })
+            s.screen.take(.AskGone(id))
+        },
+        .Stop => if s.screen.active() { s.out.push(.Stop) },
         .Undo => s.out.push(.Undo),
         .Redraw => {},
         .Did { id, event } => {

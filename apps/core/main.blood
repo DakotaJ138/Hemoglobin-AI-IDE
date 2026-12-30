@@ -10,6 +10,8 @@ const SHELL_LIFE_NS: u64 = 3_000_000_000
 
 /// How long a build may take, and a new panel until it has drawn itself.
 const BUILD_NS: u64 = 120_000_000_000
+/// Live text in panels is not brought up to date more often than this.
+const FEED_NS: u64 = 1_000_000_000
 const DRAW_NS: u64 = 8_000_000_000
 
 /// A program that runs once for a result.
@@ -23,6 +25,8 @@ linear struct Job {
 enum JobKind {
     /// Building a panel, for the call that waits for it, if any.
     Panel { making: Making, call: Option<Call> }
+    /// Seeing whether a task is done.
+    Check { task: u64 }
 }
 
 /// A function call of Claude's that isn't answered yet.
@@ -61,17 +65,21 @@ struct Setup {
     /// The program and any arguments that go before ours. Empty when Claude Code isn't installed.
     claude: Vec<str>
     at: Places
+    /// The project's folder from the root of the disk.
+    root: str
+    /// The environment without anything that looks like a secret, for programs that Claude made.
+    plain_env: Vec<str>
 }
 
 fn start_shell(setup: Setup) -> Child needs { std.sys.Process } fails { std.sys.IoError } {
     Child.start(std.sys.command(setup.shell))?
 }
 
-fn start_claude(setup: Setup, session: str) -> Option<Child> needs { std.sys.Process } {
+fn start_session(setup: Setup, role: agents.Role, session: str) -> Option<Child> needs { std.sys.Process } {
     if setup.claude.is_empty() { return .None }
     let cmd = std.sys.command(setup.claude[0])
     for word in setup.claude[1..setup.claude.len()] { cmd.args.push(word.clone()) }
-    for word in agents.arguments(if session.is_empty() { .None } else { .Some(session.clone()) }) { cmd.args.push(word.clone()) }
+    for word in agents.arguments(role, session) { cmd.args.push(word.clone()) }
     cmd.cwd = setup.folder.clone()
     let child = Child.start(cmd) catch { std.sys.IoError { .. } => return .None }
     child.write(agents.hello())
@@ -100,6 +108,11 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
     // Empty, or the one running Claude Code.
     let claude = Vec.new_linear<Child>()
     defer stop_all(move claude)
+    // Empty, or the one working on a task.
+    let hand = Vec.new_linear<Child>()
+    defer stop_all(move hand)
+    let shift = Shift {}
+    let fresh_at: u64 = 0
     let jobs = Vec.new_linear<Job>()
     defer stop_jobs(move jobs)
     let waits: Vec<Wait> = []
@@ -128,23 +141,41 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
                 .Say(words) => {
                     s.screen.draft = ""
                     s.said(.Person, words)
-                    if claude.is_empty() && move start_claude(setup, s.session) is .Some(c) { claude.push_linear(move c) }
+                    if claude.is_empty() && move start_session(setup, .Talk, s.session) is .Some(c) { claude.push_linear(move c) }
                     if !claude.is_empty() {
-                        claude[0].write(agents.say(words))
+                        claude[0].write(agents.say(with_news(mut s, words)))
                         s.show(.Busy(true))
                     } else {
                         s.said(.Note, "Claude Code isn't installed or didn't start. Install it, sign in once with the `claude` command, and try again.")
                     }
                 },
-                .Stop => if s.screen.busy && !claude.is_empty() {
-                    claude[0].write(agents.interrupt("stop"))
-                    if stop_by is .None { stop_by = .Some(std.sys.Clock.now() + STOP_NS) }
+                .Answer { id, reply } => answered(setup, mut s, mut claude, mut hand, mut jobs, id, reply),
+                .Stop => {
+                    if s.screen.busy && !claude.is_empty() {
+                        claude[0].write(agents.interrupt("stop"))
+                        if stop_by is .None { stop_by = .Some(std.sys.Clock.now() + STOP_NS) }
+                    }
+                    if s.screen.work.running() is .Some(at) {
+                        halt(mut s, mut hand, mut shift, mut jobs, .Pause)
+                        s.tell_both("Stopped '${s.screen.work.list[at].title}'. Nothing is lost; say so when it should go on.")
+                    }
                 },
             }
         }
         if !claude.is_empty() {
-            for text in claude[0].read(TURN_NS) { hear(setup, mut s, mut claude[0], mut jobs, mut waits, text, mut stop_by) }
+            for text in claude[0].read(TURN_NS) { hear(setup, mut s, mut claude[0], mut hand, mut shift, mut jobs, mut waits, text, mut stop_by) }
         }
+        if !hand.is_empty() {
+            for text in hand[0].read(TURN_NS) { if !hand.is_empty() { hear_worker(setup, mut s, mut hand, mut shift, mut jobs, text) } }
+        }
+        if shift.halt is .Some(_) && (hand.is_empty() || hand[0].ended || std.sys.Clock.now() > shift.until) { wrap_up(mut s, mut hand, mut shift, false) }
+        else if !hand.is_empty() && hand[0].ended { worker_gone(mut s, mut hand, mut shift) }
+        if !s.failed_start.is_empty() {
+            let why = s.failed_start.clone()
+            s.failed_start = ""
+            checked(mut s, mut hand, mut shift, shift.task, false, "The check could not start: $why")
+        }
+        start_next(setup, mut s, mut hand, mut shift)
         let now = std.sys.Clock.now()
         let at: u64 = 0
         while at < jobs.len() {
@@ -152,7 +183,10 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
             if move (try jobs.swap_remove(at)).ok() is .Some(job) {
                 let Job { child, kind, said, .. } = move job
                 stop_child(move child)
-                match kind { .Panel { making, call } => built(mut s, mut claude, mut waits, making, call, good, said) }
+                match kind {
+                    .Panel { making, call } => built(mut s, mut claude, mut waits, making, call, good, said),
+                    .Check { task } => checked(mut s, mut hand, mut shift, task, good, said),
+                }
             }
         }
         let w: u64 = 0
@@ -173,8 +207,11 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
             if complaint.contains("No conversation found") { s.session = ""; s.to_log.push(("session", "")) }
             stop_by = .None
             waits.clear()
+            s.drop_asks(false, mut claude, "")
             if move (try claude.pop_linear()).ok() is .Some(old) { stop_child(move old) }
         }
+        if s.stale && now > fresh_at { s.stale = false; fresh_at = now + FEED_NS; s.refresh(setup) }
+        if closing { let _ = s.cut_off() }
         for (kind, body) in s.to_log { log.add(now_ms(), kind, body)? }
         s.to_log.clear()
         for message in s.to_shell { shell[0].write(panel.line_of(message)) }
@@ -196,8 +233,31 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
     status
 }
 
+/// The person's words, after what Claude hasn't heard yet.
+fn with_news(mut s: State, words: str) -> str {
+    if s.news.is_empty() { return words.clone() }
+    let out = "[Since then: ${std.text.join(s.news, " ")}]\n$words"
+    s.news.clear()
+    out
+}
+
+/// The worker's process ended by itself.
+fn worker_gone(mut s: State, mut hand: Vec<Child>, mut shift: Shift) needs { std.sys.Fs, std.sys.Process } {
+    let why = hand[0].complaint()
+    let .Some(at) = s.screen.work.find(shift.task) else { end_hand(mut hand); return }
+    if why.contains("No conversation found") && !s.screen.work.list[at].session.is_empty() {
+        // Its session is lost, but not its goal, its files or its last note.
+        s.screen.work.list[at].session = ""
+        end_hand(mut hand)
+        let _ = s.phase(at, .Planned)
+        return
+    }
+    let title = s.screen.work.list[at].title.clone()
+    give_up(mut s, mut hand, mut shift, at, .Paused, "Its process ended unexpectedly. $why", "'$title' is paused, because Claude Code ended unexpectedly. $why")
+}
+
 fn answer(mut s: State, mut c: Child, call: Call, words: str, failed: bool) {
-    s.show(.TaskEnded { failed })
+    s.show(.StepEnded { failed })
     c.write(agents.tool_reply(call.request, agents.tool_result(call.id, words, failed)))
 }
 
@@ -254,7 +314,7 @@ fn looked(mut s: State, mut c: Child, mut waits: Vec<Wait>, ok: bool, window: pr
             let png: Option<str> = if ok && !missing { picture_of(path, window, area) } else { .None }
             std.sys.Fs.remove(path) ?? ()
             if png is .Some(data) {
-                s.show(.TaskEnded { failed: false })
+                s.show(.StepEnded { failed: false })
                 c.write(agents.tool_reply(old.call.request, agents.tool_picture(old.call.id, data)))
             } else { answer(mut s, mut c, old.call, if missing { "There is no panel called '$id' in the window." } else { "The picture could not be taken." }, true) }
             return
@@ -263,7 +323,7 @@ fn looked(mut s: State, mut c: Child, mut waits: Vec<Wait>, ok: bool, window: pr
 }
 
 /// Acts on one line from Claude Code.
-fn hear(setup: Setup, mut s: State, mut c: Child, mut jobs: Vec<Job>, mut waits: Vec<Wait>, text: str, mut stop_by: Option<u64>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn hear(setup: Setup, mut s: State, mut c: Child, mut hand: Vec<Child>, mut shift: Shift, mut jobs: Vec<Job>, mut waits: Vec<Wait>, text: str, mut stop_by: Option<u64>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     match agents.read(text) {
         .Session(id) => if id != s.session { s.session = id.clone(); s.to_log.push(("session", id)) },
         .Partial(more) => {
@@ -278,10 +338,14 @@ fn hear(setup: Setup, mut s: State, mut c: Child, mut jobs: Vec<Job>, mut waits:
             s.show(.Busy(false))
         },
         .Unknown { request } => c.write(agents.refuse(request)),
-        .Tool { request, message } => match agents.tool_step(message) {
+        .MayUse { request, tool, input } => may_use(setup, mut s, mut c, false, request, tool, input),
+        .Did { tool, target } => s.show(.StepStarted("$tool ${short(within(setup.root, target))}")),
+        .Result { failed, .. } => if own_step(s) { s.show(.StepEnded { failed }) },
+        .Used(_) => {},
+        .Tool { request, message } => match agents.tool_step(.Talk, message) {
             .Reply(answer) => c.write(agents.tool_reply(request, answer)),
             .Call { id, name, arguments } => {
-                s.show(.TaskStarted(task_words(name, arguments)))
+                s.show(.StepStarted(task_words(name, arguments)))
                 let call = Call { request: request.clone(), id: id.clone() }
                 if name == "panel_make" {
                     let why = make(setup, mut s, mut jobs, agents.text_of(arguments, "id"), agents.text_of(arguments, "title"), agents.text_of(arguments, "source"), .Some(call.clone()))
@@ -294,7 +358,8 @@ fn hear(setup: Setup, mut s: State, mut c: Child, mut jobs: Vec<Job>, mut waits:
                     s.to_shell.push(.Look { path: std.path.join_in(std.path.host_flavor(), s.at.local, "look.png"), id: wanted })
                     return
                 }
-                let (words, failed) = match s.call(name, arguments) { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
+                let result = if name.starts_with("task_") { task_call(mut s, mut hand, mut shift, mut jobs, name, arguments) } else { s.call(name, arguments) }
+                let (words, failed) = match result { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
                 answer(mut s, mut c, call, words, failed)
             },
         },
@@ -311,12 +376,29 @@ pub fn main() -> u8 {
     }
 }
 
+/// Whether the last step is still open. Our own functions end theirs themselves.
+fn own_step(s: State) -> bool { !s.screen.steps.is_empty() && !s.screen.steps[s.screen.steps.len() - 1].done }
+
+fn plain_env() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    for (name, value) in std.sys.Env.vars() {
+        let upper = std.text.ascii_upper_str(name)
+        let secret = false
+        for word in ["KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"] { if upper.contains(word) { secret = true } }
+        if !secret && !name.is_empty() && !name.starts_with("=") { out.push("$name=$value") }
+    }
+    out
+}
+
 /// The panel kit lies beside the program, or in the sources it was built from.
 fn find_kit(here: str) -> str needs { std.sys.Fs } {
     let flavor = std.path.host_flavor()
     let near = std.path.join_in(flavor, here, "kit")
     if std.sys.Fs.exists(near) ?? false { near } else { std.path.join_in(flavor, here, "../../modules") }
 }
+
+/// The folder from the root of the disk.
+fn whole(folder: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(folder) ?? folder.clone() }
 
 fn start() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, events.Failed } {
     let folder = std.sys.Env.arg(0) ?? "."
@@ -332,8 +414,9 @@ fn start() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Std
         panels: std.path.join(home, "panels"), local: local.clone(), kit: find_kit(here)
         blood: std.sys.which("blood", .BinaryOnly) ?? ""
     }
-    let setup = Setup { folder: folder.clone(), shell: std.path.join_in(std.path.host_flavor(), here, name), claude: find_claude(), at }
-    let s = State.new(std.path.join(home, "layouts"), setup.at)
+    let setup = Setup { folder: folder.clone(), shell: std.path.join_in(std.path.host_flavor(), here, name), claude: find_claude(), at, root: whole(folder), plain_env: plain_env() }
+    let s = State.new(std.path.join(home, "layouts"), setup.at, checkpoints.Saves { git: std.sys.which("git", .BinaryOnly) ?? "", folder: folder.clone() })
     for e in log.all()? { s.replay(e.kind, e.body) }
+    let _ = s.cut_off()
     run(setup, mut s, mut log)?
 }

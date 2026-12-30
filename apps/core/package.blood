@@ -8,6 +8,9 @@ Package {
         Dep { name: "events", source: .Path { path: "../../modules/events" }, caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "agents", source: .Path { path: "../../modules/agents" } }
         Dep { name: "panel", source: .Path { path: "../../modules/panel" } }
+        Dep { name: "tasks", source: .Path { path: "../../modules/tasks" } }
+        Dep { name: "policy", source: .Path { path: "../../modules/policy" } }
+        Dep { name: "checkpoints", source: .Path { path: "../../modules/checkpoints" } }
         Dep { name: "image", source: .Blood }
     ]
 }
