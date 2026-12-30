@@ -75,3 +75,18 @@ In this round nothing was found that Blood could not do. Its error messages usua
 ## About gaps
 
 "Not in Blood" means a search of the 0.0.26 packages and docs found nothing. That is good evidence, not proof.
+
+## Phase 1 results
+
+Run on 30 December 2026 with the real Claude Code and a stand-in for Anthropic's API, written in Blood. No Claude account was used.
+
+| Check | Linux | Windows |
+|---|---|---|
+| Ask for notes on the left: Claude calls the function and the layout changes | Passed | Passed, also typed into the real window with simulated input |
+| A refused change tells Claude why | Passed | Passed |
+| End the window's process: layout, conversation and unsent words return | Passed | Passed, also in the real window |
+| Stop a reply, then go on talking | Passed, about 25 ms | Passed |
+| Undo, and restart with the same conversation | Passed | Passed |
+| End the program 12 times while it writes the event log | No event lost | No event lost |
+
+The tests are `tests/journey` and `tests/crash`. **Known on Windows:** starting by double-click also shows a console window, and the word on the Undo button sits slightly high.

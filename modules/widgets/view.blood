@@ -130,6 +130,8 @@ fn conversation(s: State, paint: Paint, mut v: ui.View<Msg>) {
     v.row("entry", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         v.text_field("say", "Message Claude", s.field, ui.FieldSpec { h: tall, style: entry }) { move change => .Typed(move change) }
         v.on_key(.Enter, ui.Mods {}, .Send)
+        // A focused field takes this chord as its own redo unless it is claimed here.
+        v.on_key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Undo)
         if s.screen.busy { v.button_box("stop", "Stop", wide, tall, small, .Stop) }
         else if s.screen.can_undo { v.button_box("undo", "Undo", wide, tall, small, .Undo) }
     }

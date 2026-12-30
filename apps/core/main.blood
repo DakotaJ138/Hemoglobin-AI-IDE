@@ -47,7 +47,8 @@ fn Child.complaint(mut c: Child) -> str {
 struct Setup {
     folder: str
     shell: str
-    claude: Option<str>
+    /// The program and any arguments that go before ours. Empty when Claude Code isn't installed.
+    claude: Vec<str>
 }
 
 fn start_shell(setup: Setup) -> Child needs { std.sys.Process } fails { std.sys.IoError } {
@@ -55,13 +56,25 @@ fn start_shell(setup: Setup) -> Child needs { std.sys.Process } fails { std.sys.
 }
 
 fn start_claude(setup: Setup, session: str) -> Option<Child> needs { std.sys.Process } {
-    let .Some(program) = setup.claude.clone() else { return .None }
-    let cmd = std.sys.command(program)
-    cmd.args = agents.arguments(if session.is_empty() { .None } else { .Some(session.clone()) })
+    if setup.claude.is_empty() { return .None }
+    let cmd = std.sys.command(setup.claude[0])
+    for word in setup.claude[1..setup.claude.len()] { cmd.args.push(word.clone()) }
+    for word in agents.arguments(if session.is_empty() { .None } else { .Some(session.clone()) }) { cmd.args.push(word.clone()) }
     cmd.cwd = setup.folder.clone()
     let child = Child.start(cmd) catch { std.sys.IoError { .. } => return .None }
     child.write(agents.hello())
     .Some(move child)
+}
+
+/// npm on Windows installs Claude Code as a script, which can't be started directly, so Node runs it.
+fn find_claude() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.which("claude", .BinaryOnly) is .Some(program) { return [program] }
+    let flavor = std.path.host_flavor()
+    let .Some(script) = std.sys.which("claude", .AllowScripts) else { return [] }
+    let .Some(node) = std.sys.which("node", .BinaryOnly) else { return [] }
+    let dir = std.path.parent_in(flavor, script) catch { NotFound { .. } => return [] }
+    let cli = std.path.join_in(flavor, dir, r"node_modules\@anthropic-ai\claude-code\cli.js")
+    if std.sys.Fs.exists(cli) ?? false { [node, cli] } else { [] }
 }
 
 fn stop_child(move c: Child) needs { std.sys.Process } {
@@ -190,9 +203,9 @@ pub fn main() -> u8 {
 fn start() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, events.Failed } {
     let folder = std.sys.Env.arg(0) ?? "."
     let own = std.sys.Process.self_path()?
-    let here = std.path.parent(own) ?? "."
+    let here = std.path.parent_in(std.path.host_flavor(), own) ?? "."
     let name = if std.os.target() is .Windows { "hemoglobin-shell.exe" } else { "hemoglobin-shell" }
-    let setup = Setup { folder: folder.clone(), shell: std.path.join(here, name), claude: std.sys.which("claude", .BinaryOnly) }
+    let setup = Setup { folder: folder.clone(), shell: std.path.join_in(std.path.host_flavor(), here, name), claude: find_claude() }
     let home = std.path.join(folder, ".hemoglobin")
     let local = std.path.join(home, "local")
     std.sys.Fs.make_dir_all(local)?

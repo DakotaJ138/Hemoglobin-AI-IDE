@@ -17,7 +17,9 @@ fn last_message(body: str) -> str {
             if text_of(m, "role") == "assistant" { out = "" } else { out.push(m.encode()) }
         }
     }
-    out
+    // Some versions keep no reply for an interrupted turn, so its words are still in here.
+    let turns = out.split("[Request interrupted by user]")
+    turns[turns.len() - 1].clone()
 }
 
 fn send(fd: std.os.Fd, name: str, data: str) needs { std.sys.Net } fails { std.sys.IoError } {

@@ -26,6 +26,8 @@ Small throwaway tests **on the actual Windows computer**.
 Core, shell, event log, conversation session, layout operations, undo, saved layouts.
 **Gate:** the user reshapes the workspace by conversation, and a killed shell returns unchanged.
 
+**Built on 30 December 2026** ([details](evidence.md#phase-1-results)). The automated gate passed on Linux and Windows. Still to do: a person using it with a real Claude account. Left for later: other windows, `visible` rules, `style` for one panel, and panel kinds beyond conversation, tasks and text.
+
 ## Phase 2: Work you can interrupt
 
 Worker, tasks, evidence, Stop, pause and redirect, checkpoints, permissions, code, diff and log panels.
