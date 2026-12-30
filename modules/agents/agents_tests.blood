@@ -5,6 +5,7 @@ test "Claude Code's lines are understood" {
     assert agents.read(r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}},"parent_tool_use_id":null}"#) is .Partial(t) && t == "Hi"
     assert agents.read(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]},"parent_tool_use_id":null}"#) is .Said(t) && t == "Done."
     assert agents.read(r#"{"type":"result","is_error":true,"result":"Not signed in"}"#) is .Finished { error } && error == "Not signed in"
+    assert agents.read(r#"{"type":"result","is_error":true,"errors":["No conversation found with session ID: 1"]}"#) is .Finished { error } && error.starts_with("No conversation found")
     assert agents.read(r#"{"type":"control_request","request_id":"9","request":{"subtype":"elicit"}}"#) is .Unknown { request } && request == "9"
     assert agents.read(r#"{"type":"control_request","request_id":"9","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}"#) is .MayUse { tool, input, .. } && tool == "Bash" && agents.target_of(input) == "ls"
     assert agents.read(r#"{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":3,"cache_creation_input_tokens":40,"cache_read_input_tokens":900}}}}"#) is .Used(n) && n == 43

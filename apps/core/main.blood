@@ -204,7 +204,7 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
                 s.show(.Busy(false))
             }
             // A conversation that can't be continued must not block every later message.
-            if complaint.contains("No conversation found") { s.session = ""; s.to_log.push(("session", "")) }
+            if lost(complaint) { s.session = ""; s.to_log.push(("session", "")) }
             stop_by = .None
             waits.clear()
             s.drop_asks(false, mut claude, "")
@@ -241,17 +241,21 @@ fn with_news(mut s: State, words: str) -> str {
     out
 }
 
+/// Whether Claude Code says that it doesn't have the session it should go on with.
+fn lost(why: str) -> bool { why.contains("No conversation found") }
+
+/// The worker's session is lost, but not its goal, its files or its last note: a new one goes on.
+fn start_over(mut s: State, mut hand: Vec<Child>, at: u64) needs { std.sys.Process } {
+    s.screen.work.list[at].session = ""
+    end_hand(mut hand)
+    let _ = s.phase(at, .Planned)
+}
+
 /// The worker's process ended by itself.
 fn worker_gone(mut s: State, mut hand: Vec<Child>, mut shift: Shift) needs { std.sys.Fs, std.sys.Process } {
     let why = hand[0].complaint()
     let .Some(at) = s.screen.work.find(shift.task) else { end_hand(mut hand); return }
-    if why.contains("No conversation found") && !s.screen.work.list[at].session.is_empty() {
-        // Its session is lost, but not its goal, its files or its last note.
-        s.screen.work.list[at].session = ""
-        end_hand(mut hand)
-        let _ = s.phase(at, .Planned)
-        return
-    }
+    if lost(why) && !s.screen.work.list[at].session.is_empty() { start_over(mut s, mut hand, at); return }
     let title = s.screen.work.list[at].title.clone()
     give_up(mut s, mut hand, mut shift, at, .Paused, "Its process ended unexpectedly. $why", "'$title' is paused, because Claude Code ended unexpectedly. $why")
 }
@@ -332,6 +336,7 @@ fn hear(setup: Setup, mut s: State, mut c: Child, mut hand: Vec<Child>, mut shif
         },
         .Said(words) => s.said(.Claude, words),
         .Finished { error } => {
+            if lost(error) { s.session = ""; s.to_log.push(("session", "")) }
             s.keep_partial()
             if stop_by is .Some(_) { s.said(.Note, "Stopped.") } else if !error.is_empty() { s.said(.Note, error) }
             stop_by = .None

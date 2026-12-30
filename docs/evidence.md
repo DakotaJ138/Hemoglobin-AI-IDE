@@ -99,10 +99,14 @@ Run on 30 December 2026 with the real Claude Code and the same stand-in. No Clau
 
 | Check | Linux | Windows |
 |---|---|---|
-| 20 interruptions at random moments: Stop, asking to pause, changing the task, and killing Core. No file lost, no task called done before all its files were there | Passed 3 of 3 runs, about 40 s each | Not run yet |
-| A panel is written with a mistake, refused by the compiler, corrected, built and shown | Passed | Not run yet |
-| Draw in a whiteboard and type in a notepad that were made this way; Claude gets a picture | Passed in a real window with simulated input | Not run yet |
-| A risky command is asked about, refused, and the worker accepts that | Passed | Not run yet |
-| Going back restores changed, new and deleted files | Passed | Not run yet |
+| 20 interruptions at random moments: Stop, asking to pause, changing the task, and killing Core. No file lost, no task called done before all its files were there | Passed 3 of 3 runs, about 40 s each | Passed 2 of 2 runs, about 50 s each, after two fixes |
+| A panel is written with a mistake, refused by the compiler, corrected, built and shown | Passed | Passed. The first panel was running 4.3 s after the request, the second 2.4 s |
+| Draw in a whiteboard and type in a notepad that were made this way; Claude gets a picture | Passed in a real window with simulated input | Passed in a real window with simulated input |
+| A risky command is asked about, refused, and the worker accepts that | Passed | Passed |
+| Going back restores changed, new and deleted files | Passed | Passed |
+
+On Windows, killing Core during a task left no Claude Code, panel or window process behind, and the next start said the task was interrupted.
+
+**Found and fixed there:** if Core was killed just after a worker started, Claude Code hadn't saved that session yet, and the task stopped without a reason. It now goes on in a new session with the same goal and files. The test itself could also hang by speaking during a turn.
 
 **Known:** on Linux, killing Core by force can leave an idle Claude Code process behind.

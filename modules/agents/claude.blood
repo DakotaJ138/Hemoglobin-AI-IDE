@@ -130,6 +130,17 @@ priv fn reply(response: std.json.Value) -> str {
     line(json_of([("type", json_str("control_response")), ("response", response.clone())]))
 }
 
+/// Why a turn failed. When Claude Code can't even begin, the reason is in `errors` instead of `result`.
+fn trouble_of(v: std.json.Value) -> str {
+    let out = text_of(v, "result")
+    if !out.is_empty() { return out }
+    let .Some(errors) = v.get_view("errors") else { return out }
+    for i in 0..errors.len() {
+        if errors.at_view(i) is .Some(e) { if !out.is_empty() { out.push(" ") }; out.push(e.as_str() ?? "") }
+    }
+    out
+}
+
 /// What one line of Claude Code's output means.
 pub fn read(text: str) -> FromClaude {
     let v = std.json.Value.parse(text) catch { std.json.Bad { .. } => return .Other }
@@ -177,7 +188,7 @@ pub fn read(text: str) -> FromClaude {
         },
         "result" => {
             let failed = if v.get_view("is_error") is .Some(e) { e.as_bool() ?? false } else { false }
-            .Finished { error: if failed { text_of(v, "result") } else { "" } }
+            .Finished { error: if failed { trouble_of(v) } else { "" } }
         },
         "control_request" => {
             let id = text_of(v, "request_id")

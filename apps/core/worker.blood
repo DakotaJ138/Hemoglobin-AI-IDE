@@ -232,6 +232,7 @@ fn hear_worker(setup: Setup, mut s: State, mut hand: Vec<Child>, mut shift: Shif
         },
         .Finished { error } => {
             if shift.halt is .Some(_) { wrap_up(mut s, mut hand, mut shift, true); return }
+            if lost(error) && !s.screen.work.list[at].session.is_empty() { start_over(mut s, mut hand, at); return }
             let title = s.screen.work.list[at].title.clone()
             if !error.is_empty() { give_up(mut s, mut hand, mut shift, at, .Paused, error, "'$title' is paused: $error"); return }
             let said = shift.ready.take()

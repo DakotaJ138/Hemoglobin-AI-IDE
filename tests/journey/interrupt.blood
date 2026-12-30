@@ -48,6 +48,14 @@ fn Pipe.follow(mut p: Pipe, project: str, set: u64, ms: u64, done: |Pipe| -> boo
     }
 }
 
+/// Says something once Claude has finished its turn, and waits until it is heard. Claude Code may join
+/// words said during a turn to that turn, and the stand-in answers only one thing at a time.
+fn Pipe.ask(mut p: Pipe, project: str, set: u64, words: str) needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock } fails { Wrong } {
+    need(p.follow(project, set, 10_000) { p => !p.screen.busy }?, "Claude finishes its turn before '$words'")?
+    p.tell(.Say(words.clone()))
+    need(p.follow(project, set, 10_000) { p => p.screen.busy }?, "Claude hears '$words'")?
+}
+
 fn act_interrupt(journal: str, project: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Wrong } {
     let p = Pipe { lines: panel.Lines.new(), waiting: [], screen: protocol.Screen { doc: workspace.Document.starting() }, partials: 0, journal: journal.clone() }
     let kept = "$journal.course"
@@ -61,12 +69,12 @@ fn act_interrupt(journal: str, project: str) -> str needs { std.sys.Stdio, std.s
     while c.round < ROUNDS {
         if c.set == 0 || phase_of(p, c.set) == .Completed {
             c.set += 1
-            p.tell(.Say("Build the steps for set ${c.set}"))
             let set = c.set
+            p.ask(project, set, "Build the steps for set $set")?
             need(p.follow(project, set, 15_000) { p => phase_of(p, set) == .Active }?, "set $set starts")?
         } else if phase_of(p, c.set) is .Paused | .Interrupted {
-            p.tell(.Say("Carry on with task ${c.set}"))
             let set = c.set
+            p.ask(project, set, "Carry on with task $set")?
             need(p.follow(project, set, 15_000) { p => phase_of(p, set) is .Active | .Completed }?, "set $set goes on")?
         }
         let set = c.set
@@ -78,11 +86,11 @@ fn act_interrupt(journal: str, project: str) -> str needs { std.sys.Stdio, std.s
         c.round += 1
         std.sys.write_text("${p.journal}.step", "round ${c.round}, kind $kind, set $set, after $wait ms with $had files") ?? ()
         if kind == 0 { c.stop += 1; p.tell(.Stop) }
-        if kind == 1 { c.asked += 1; p.tell(.Say("Pause task $set")) }
+        if kind == 1 { c.asked += 1; p.ask(project, set, "Pause task $set")? }
         if kind == 2 {
             c.changed += 1
-            p.tell(.Say("Change task $set"))
-            let _ = p.follow(project, set, 1_000) { p => phase_of(p, set) == .Completed }?
+            p.ask(project, set, "Change task $set")?
+            need(p.follow(project, set, 10_000) { p => !p.screen.busy }?, "Claude passes the change on")?
         }
         if kind == 3 {
             c.killed += 1
@@ -98,7 +106,7 @@ fn act_interrupt(journal: str, project: str) -> str needs { std.sys.Stdio, std.s
         need(steps_of(project, set) >= had, "files were lost: $had, now ${steps_of(project, set)}")?
     }
     let set = c.set
-    if phase_of(p, set) is .Paused | .Interrupted { p.tell(.Say("Carry on with task $set")) }
+    if phase_of(p, set) is .Paused | .Interrupted { p.ask(project, set, "Carry on with task $set")? }
     need(p.follow(project, set, 30_000) { p => phase_of(p, set) == .Completed }?, "the last set is finished, but is ${phase_of(p, set)}")?
     for i in 1..set + 1 { need(phase_of(p, i) == .Completed && steps_of(project, i) == 6, "set $i is whole")? }
     p.tell(.Closed)
