@@ -11,14 +11,15 @@ pub struct State {
     pub screen: protocol.Screen
     pub session: str = ""
     pub layouts: str
+    pub at: Places
     /// Lines for the Shell and events for the log, not written yet.
     pub to_shell: Vec<protocol.ToShell> = []
     pub to_log: Vec<(str, str)> = []
 }
 
-pub fn State.new(layouts: str) -> State {
+pub fn State.new(layouts: str, at: Places) -> State {
     let doc = workspace.Document.starting()
-    State { desk: workspace.Desk.new(doc), screen: protocol.Screen { doc }, layouts: layouts.clone() }
+    State { desk: workspace.Desk.new(doc), screen: protocol.Screen { doc }, layouts: layouts.clone(), at: at.clone() }
 }
 
 /// Replays one event from the log. Events this version doesn't know are skipped.
@@ -26,6 +27,7 @@ pub fn State.replay(mut s: State, kind: str, body: str) {
     match kind {
         "message" => if (try std.json.decode<protocol.Message>(body)).ok() is .Some(m) { s.screen.messages.push(m) },
         "session" => s.session = body.clone(),
+        "made" => if (try std.json.decode<MadeEvent>(body)).ok() is .Some(e) { s.screen.take(.Made(protocol.Made { id: e.id, program: e.program })) },
         "layout" => if (try std.json.decode<LayoutEvent>(body)).ok() is .Some(e) {
             if e.undo { let _ = s.desk.undo() } else { let _ = try s.desk.load(e.doc) }
             s.desk.now = e.doc.clone()

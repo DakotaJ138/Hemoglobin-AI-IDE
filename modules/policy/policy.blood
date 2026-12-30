@@ -1,0 +1,86 @@
+/// What the worker may do without asking. Guardrails against mistakes, not a sandbox: programs
+/// that Claude builds and runs have the person's own rights.
+namespace policy
+
+@derive(Eq, Show)
+pub enum Ruling {
+    Allow
+    /// Ask the person. `kind` is what "always in this project" would cover, or empty when it
+    /// can only be allowed once.
+    Ask { kind: str }
+    /// Refused without asking, with the reason for Claude.
+    Never { why: str }
+}
+
+/// Blood commands that only read, build, test or run the project.
+priv fn is_ordinary_blood(words: Vec<str>) -> bool {
+    if words.len() < 2 || words[0] != "blood" { return false }
+    let known: Vec<str> = ["check", "lint", "test", "build", "run", "map", "show", "guide", "bench", "load"]
+    known.contains(words[1])
+}
+
+/// A command with none of the characters that chain, redirect or substitute, cut into words.
+/// Nothing when it has any, because then the first word doesn't say what will run.
+pub fn plain_words(command: str) -> Option<Vec<str>> {
+    for b in std.bytes.of_str(command) {
+        for bad in std.bytes.of_str("|&;<>()$`\\\"'\n\r*?[]{}#~%!^=") { if b == bad { return .None } }
+    }
+    let out: Vec<str> = []
+    for w in command.split(" ") { if !w.is_empty() { out.push(w.clone()) } }
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+/// A path in one form: forward slashes, no `.` or `..`, and lower case on Windows.
+priv fn canonical(path: str, windows: bool) -> str {
+    let text: str = if windows { std.text.ascii_lower_str(path.replace("\\", "/")) } else { path.clone() }
+    std.path.normalize(text)
+}
+
+/// Where a path lies: inside `folder` gives the rest of it.
+priv fn inside(folder: str, path: str, windows: bool) -> Option<str> {
+    let base = canonical(folder, windows)
+    let absolute = path.starts_with("/") || path.starts_with("\\") || (windows && path.len() > 1 && path.byte(1) == ':')
+    let full = canonical(if absolute { path.clone() } else { "$folder/$path" }, windows)
+    if full == base { return .Some("") }
+    if full.starts_with("$base/") { .Some("${full[base.len() + 1..full.len()]}") } else { .None }
+}
+
+/// Files that hold Hemoglobin's own record or the project's history.
+priv fn is_guarded(rest: str) -> bool {
+    rest == ".git" || rest.starts_with(".git/") || rest == ".hemoglobin" || rest.starts_with(".hemoglobin/")
+}
+
+/// `allowed` holds the kinds the person has allowed for this project.
+pub fn judge(folder: str, windows: bool, tool: str, target: str, allowed: Vec<str>) -> Ruling {
+    match tool {
+        "Read" | "Glob" | "Grep" | "NotebookRead" => {
+            if target.is_empty() || inside(folder, target, windows) is .Some(_) { return .Allow }
+            .Ask { kind: "" }
+        },
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => match inside(folder, target, windows) {
+            .Some(rest) => if is_guarded(rest) { .Never { why: "Hemoglobin's record and the git history can't be edited." } } else { .Allow },
+            .None => .Ask { kind: "" },
+        },
+        "Bash" | "PowerShell" => {
+            let .Some(words) = plain_words(target) else { return .Ask { kind: "" } }
+            if is_ordinary_blood(words) { return .Allow }
+            // Remembered by program and first argument, so `git status` doesn't also allow `git push`.
+            let kind = if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
+            if allowed.contains(kind) { .Allow } else if always_asks(words) { .Ask { kind: "" } } else { .Ask { kind } }
+        },
+        _ => .Ask { kind: "" },
+    }
+}
+
+/// Commands that send, delete or install, or that run anything at all, are asked about each time.
+priv fn always_asks(words: Vec<str>) -> bool {
+    let risky: Vec<str> = [
+        "rm", "del", "rmdir", "rd", "remove-item", "format", "sudo", "curl", "wget", "ssh", "scp", "npm", "npx", "pip", "winget",
+        "cmd", "powershell", "pwsh", "sh", "bash", "python", "python3", "node", "gh", "kill", "taskkill", "shutdown", "reg", "setx",
+    ]
+    let program = std.text.ascii_lower_str(words[0])
+    if program.ends_with(".exe") { program = "${program[0..program.len() - 4]}" }
+    if risky.contains(program) { return true }
+    let git: Vec<str> = ["push", "reset", "clean", "rebase", "config", "filter-branch"]
+    program == "git" && words.len() > 1 && git.contains(words[1])
+}

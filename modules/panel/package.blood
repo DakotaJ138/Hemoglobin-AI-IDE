@@ -1,0 +1,6 @@
+/// What a panel made on request is written with. Needs only the standard library, so a panel builds in seconds.
+Package {
+    name: "panel"
+    version: "0.1.0"
+    caps: []
+}

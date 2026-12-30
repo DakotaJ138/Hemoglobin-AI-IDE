@@ -9,7 +9,7 @@ struct Wrong { what: str }
 
 /// The window's side of the pipe.
 struct Pipe {
-    lines: protocol.Lines
+    lines: panel.Lines
     waiting: Vec<str>
     screen: protocol.Screen
     partials: u64
@@ -17,7 +17,7 @@ struct Pipe {
     journal: str
 }
 
-fn Pipe.tell(_p: Pipe, m: protocol.ToCore) needs { std.sys.Stdio } { std.sys.Stdio.write_out(protocol.line_of(m)) ?? () }
+fn Pipe.tell(_p: Pipe, m: protocol.ToCore) needs { std.sys.Stdio } { std.sys.Stdio.write_out(panel.line_of(m)) ?? () }
 
 /// Takes messages until `done` holds.
 fn Pipe.until(mut p: Pipe, what: str, done: |Pipe, protocol.ToShell| -> bool) needs { std.sys.Stdio, std.sys.Fs } fails { Wrong } {
@@ -45,7 +45,7 @@ fn last_text(s: protocol.Screen) -> str { if s.messages.is_empty() { "" } else {
 
 /// One life of the window. Returns the line for the journal.
 fn act(life: u64, journal: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Wrong } {
-    let p = Pipe { lines: protocol.Lines.new(), waiting: [], screen: protocol.Screen { doc: workspace.Document.starting() }, partials: 0, journal: journal.clone() }
+    let p = Pipe { lines: panel.Lines.new(), waiting: [], screen: protocol.Screen { doc: workspace.Document.starting() }, partials: 0, journal: journal.clone() }
     p.tell(.Ready)
     p.until("everything on screen") { _, m => m is .All(_) }?
     if life == 1 {

@@ -1,5 +1,8 @@
 Package {
     name: "protocol"
     version: "0.1.0"
-    deps: [Dep { name: "workspace", source: .Path { path: "../workspace" } }]
+    deps: [
+        Dep { name: "workspace", source: .Path { path: "../workspace" } }
+        Dep { name: "panel", source: .Path { path: "../panel" } }
+    ]
 }

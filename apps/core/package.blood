@@ -7,5 +7,7 @@ Package {
         Dep { name: "protocol", source: .Path { path: "../../modules/protocol" } }
         Dep { name: "events", source: .Path { path: "../../modules/events" }, caps: [.Clock, .Fs, .Stdio] }
         Dep { name: "agents", source: .Path { path: "../../modules/agents" } }
+        Dep { name: "panel", source: .Path { path: "../../modules/panel" } }
+        Dep { name: "image", source: .Blood }
     ]
 }

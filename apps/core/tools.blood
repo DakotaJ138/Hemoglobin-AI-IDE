@@ -12,6 +12,7 @@ pub fn State.call(mut s: State, name: str, arguments: std.json.Value) -> Result<
             .Ok("Done. The workspace is at version ${s.desk.now.version}.")
         },
         "workspace_undo" => if s.undo() { .Ok("Undone. The workspace is at version ${s.desk.now.version}.") } else { .Err("There is nothing to undo.") },
+        "panel_read" => s.read_made(agents.text_of(arguments, "id")),
         "layout_list" => {
             let names: Vec<str> = []
             for entry in std.sys.Fs.list(s.layouts) ?? [] {
@@ -63,6 +64,9 @@ pub fn task_words(name: str, arguments: std.json.Value) -> str {
         "layout_save" => "Saving layout ${agents.text_of(arguments, "name")}",
         "layout_load" => "Opening layout ${agents.text_of(arguments, "name")}",
         "workspace_get" => "Looking at the window",
+        "panel_make" => "Making ${agents.text_of(arguments, "title")}",
+        "panel_read" => "Reading ${agents.text_of(arguments, "id")}",
+        "look" => "Looking at the window",
         "layout_list" => "Listing saved layouts",
         _ => name.clone(),
     }

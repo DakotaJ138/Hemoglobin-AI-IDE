@@ -42,7 +42,8 @@ pub fn content_kinds() -> Vec<(str, str)> {
     [
         ("conversation", "Messages and the box to type in. Exactly one always exists."),
         ("tasks", "What Claude is doing now and has done."),
-        ("text", "Words you write in `text`, for notes, plans or results."),
+        ("text", "Words you write in `text`. The person can only read them."),
+        ("made", "A panel written with panel_make, which has the same id. The person can type, draw or click in it."),
     ]
 }
 

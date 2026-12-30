@@ -5,5 +5,6 @@ Package {
     deps: [
         Dep { name: "workspace", source: .Path { path: "../../modules/workspace" } }
         Dep { name: "protocol", source: .Path { path: "../../modules/protocol" } }
+        Dep { name: "panel", source: .Path { path: "../../modules/panel" } }
     ]
 }

@@ -1,0 +1,161 @@
+/// Building the panels Claude writes. Each is a small program of its own; the package holding
+/// Claude's source is given no access to files, network or other programs.
+namespace core
+
+/// Where things are for one project.
+pub struct Places {
+    /// Claude's sources, kept with the project.
+    pub panels: str
+    /// Built programs and kept states, not shared.
+    pub local: str
+    /// The kit that panels are written with.
+    pub kit: str
+    /// The Blood toolchain, or empty.
+    pub blood: str
+}
+
+/// The body of a `made` event.
+@derive(std.Json)
+pub struct MadeEvent { pub id: str, pub program: str }
+
+/// A panel being built.
+pub struct Making { pub id: str, pub title: str, pub source: str, pub program: str }
+
+const WORKSPACE: str = r#"Workspace { members: ["panel", "panel_run", "face", "start"] }"#
+const FACE: str = r#"Package { name: "face", caps: [], deps: [Dep { name: "panel", source: .Path { path: "../panel" } }] }"#
+const START: str = r#"Package { name: "start", entry: "start.main", caps: [.Stdio], deps: [
+    Dep { name: "panel", source: .Path { path: "../panel" } }
+    Dep { name: "panel_run", source: .Path { path: "../panel_run" }, caps: [.Stdio] }
+    Dep { name: "face", source: .Path { path: "../face" } }
+] }"#
+const MAIN: str = "namespace start\n\npub fn main() -> u8 { provide { std.sys.Host } { panel_run.run(face.State {}, face.draw, face.on) } }\n"
+
+/// Only names that make one plain folder.
+pub fn good_id(id: str) -> bool {
+    if id.is_empty() || id.len() > 40 { return false }
+    for c in id.chars() {
+        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') { return false }
+    }
+    true
+}
+
+/// Writes the program around Claude's source and gives the command that builds it.
+pub fn prepare(at: Places, id: str, title: str, source: str, now: i64) -> (Making, std.sys.Command) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let flavor = std.path.host_flavor()
+    let dir = std.path.join_in(flavor, std.path.join_in(flavor, at.local, "panels"), id)
+    for (package, files) in [("panel", ["package.blood", "panel.blood"]), ("panel_run", ["package.blood", "run.blood"])] {
+        let to = std.path.join_in(flavor, dir, package)
+        std.sys.Fs.make_dir_all(to)?
+        for file in files {
+            let text = std.sys.Fs.read_text(std.path.join_in(flavor, std.path.join_in(flavor, at.kit, package), file)) catch {
+                std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind },
+                std.Malformed { .. } => "",
+            }
+            std.sys.write_text(std.path.join_in(flavor, to, file), text)?
+        }
+    }
+    let face = std.path.join_in(flavor, dir, "face")
+    let start = std.path.join_in(flavor, dir, "start")
+    std.sys.Fs.make_dir_all(face)?
+    std.sys.Fs.make_dir_all(start)?
+    std.sys.write_text(std.path.join_in(flavor, dir, "workspace.blood"), WORKSPACE)?
+    std.sys.write_text(std.path.join_in(flavor, face, "package.blood"), FACE)?
+    std.sys.write_text(std.path.join_in(flavor, face, "face.blood"), if source.starts_with("namespace face") { source.clone() } else { "namespace face\n$source" })?
+    std.sys.write_text(std.path.join_in(flavor, start, "package.blood"), START)?
+    std.sys.write_text(std.path.join_in(flavor, start, "start.blood"), MAIN)?
+    // A new name each time: Windows can't replace a program that is running.
+    let file = if std.os.target() is .Windows { "$id-$now.exe" } else { "$id-$now" }
+    let program = std.path.join_in(flavor, dir, file)
+    for old in std.sys.Fs.list(dir) ?? [] { if old.name.starts_with("$id-") { std.sys.Fs.remove(std.path.join_in(flavor, dir, old.name)) ?? () } }
+    let cmd = std.sys.command(at.blood)
+    cmd.args = ["build", "start.main", "-o", file]
+    cmd.cwd = dir
+    (Making { id: id.clone(), title: title.clone(), source: source.clone(), program }, cmd)
+}
+
+fn source_path(at: Places, id: str) -> str { std.path.join_in(std.path.host_flavor(), at.panels, "$id.blood") }
+
+fn state_path(at: Places, id: str) -> str { std.path.join_in(std.path.host_flavor(), at.local, "$id.state.json") }
+
+/// Puts a freshly built panel to use: keeps its source, and shows it if it isn't in the window yet.
+pub fn State.made(mut s: State, m: Making) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(s.at.panels)?
+    std.sys.write_text(source_path(s.at, m.id), m.source)?
+    let state = ""
+    for old in s.screen.made { if old.id == m.id { state = old.state.clone() } }
+    s.to_log.push(("made", std.json.encode(MadeEvent { id: m.id.clone(), program: m.program.clone() })))
+    s.show(.Made(protocol.Made { id: m.id.clone(), program: m.program.clone(), state }))
+    if s.desk.now.root.find(m.id) is .Some(_) { return }
+    let fresh = workspace.Panel { id: m.id.clone(), kind: "made", title: m.title.clone() }
+    let batch = workspace.Batch { base: s.desk.now.version, why: if m.title.is_empty() { m.id.clone() } else { m.title.clone() }, ops: [workspace.Op { op: "add", to: "root", index: .None, panel: .Some(fresh), title: .None, text: .None, points: .None, part: .None, hidden: .None, kind: .None, look: .None }] }
+    if (try s.desk.apply(batch)) is .Ok(_) { s.show_layout(batch.why, false) }
+}
+
+/// Reads kept states, and names the panels whose program must be built again, such as after
+/// the project came from another computer.
+pub fn State.find_made(mut s: State) -> Vec<str> needs { std.sys.Fs } {
+    let missing: Vec<str> = []
+    for entry in std.sys.Fs.list(s.at.panels) ?? [] {
+        if !entry.name.ends_with(".blood") { continue }
+        let id: str = "${entry.name[0..entry.name.len() - 6]}"
+        if !good_id(id) { continue }
+        let program = ""
+        for m in s.screen.made { if m.id == id { program = m.program.clone() } }
+        if program.is_empty() || !(std.sys.Fs.exists(program) ?? false) { program = ""; missing.push(id.clone()) }
+        let state = std.sys.Fs.read_text(state_path(s.at, id)) ?? ""
+        s.screen.take(.Made(protocol.Made { id, program, state }))
+    }
+    missing
+}
+
+/// Keeps what a panel wants kept.
+pub fn State.keep(mut s: State, id: str, state: str) needs { std.sys.Fs } {
+    for i in 0..s.screen.made.len() { if s.screen.made[i].id == id { s.screen.made[i].state = state.clone() } }
+    std.sys.write_text(state_path(s.at, id), state) ?? ()
+}
+
+/// What Claude reads about a made panel.
+pub fn State.read_made(s: State, id: str) -> Result<str, str> needs { std.sys.Fs } {
+    let source = if good_id(id) { std.sys.Fs.read_text(source_path(s.at, id)) ?? "" } else { "" }
+    if source.is_empty() { return .Err("No panel called '$id' was made.") }
+    let state = ""
+    let trouble = ""
+    for m in s.screen.made { if m.id == id { state = m.state.clone(); trouble = m.trouble.clone() } }
+    if state.len() > 6000 { state = "${state[0..state.floor_char_boundary(6000)]}... (cut; use look to see it)" }
+    .Ok("State: ${if state.is_empty() { "nothing yet" } else { state }}\n${if trouble.is_empty() { "" } else { "Trouble: $trouble\n" }}Source:\n$source")
+}
+
+/// The picture at `path`, cut to `area` and made small enough to be cheap to look at, as base64 PNG.
+pub fn picture_of(path: str, window: protocol.Area, area: Option<protocol.Area>) -> Option<str> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { _ => return .None }
+    let whole = image.decode(bytes.view_of(), image.Caps.default()) catch { _ => return .None }
+    let part = area ?? window
+    if window.w < 1.0 || part.w < 1.0 || part.h < 1.0 { return .None }
+    let scale = whole.w.to_f32() / window.w
+    let x0 = pixel(part.x, scale, whole.w)
+    let y0 = pixel(part.y, scale, whole.h)
+    let w = pixel(part.x + part.w, scale, whole.w) - x0
+    let h = pixel(part.y + part.h, scale, whole.h) - y0
+    if w == 0 || h == 0 { return .None }
+    let pixels: Vec<u8> = []
+    for y in y0..y0 + h {
+        let from = (y.to_u64() * whole.w.to_u64() + x0.to_u64()) * 4
+        pixels.push_bytes(whole.pixels[from..from + w.to_u64() * 4])
+    }
+    let cut = image.Image { w, h, pixels: move pixels }
+    let longest = if w > h { w } else { h }
+    if longest > LOOK_PIXELS {
+        cut = image.resize(cut, small(w, longest), small(h, longest)) catch { _ => return .None }
+    }
+    let png = image.png_encode(cut) catch { _ => return .None }
+    .Some(std.enc.base64_str(png.view_of(), .Standard))
+}
+
+const LOOK_PIXELS: u32 = 1000
+
+fn small(side: u32, longest: u32) -> u32 { let v = side * LOOK_PIXELS / longest; if v == 0 { 1 } else { v } }
+
+fn pixel(at: f32, scale: f32, most: u32) -> u32 {
+    let v = at * scale
+    if v <= 0.0 { 0 } else if v >= most.to_f32() { most } else { v.to_u32() }
+}

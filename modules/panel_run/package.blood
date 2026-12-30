@@ -1,0 +1,6 @@
+Package {
+    name: "panel_run"
+    version: "0.1.0"
+    caps: [.Stdio]
+    deps: [Dep { name: "panel", source: .Path { path: "../panel" } }]
+}

@@ -59,9 +59,37 @@ fn tool(fd: std.os.Fd, name: str, input: str) needs { std.sys.Net } fails { std.
 priv const NOTES: str = r#"{"base":1,"why":"Notes on the left","ops":[{"op":"add","to":"root","index":0,"panel":{"id":"notes","kind":"text","title":"Notes","text":"Buy blood oranges."}}]}"#
 priv const BAD: str = r#"{"base":2,"why":"Hide the talk","ops":[{"op":"remove","id":"talk"}]}"#
 
+/// A whiteboard as Claude would write it, the first time with a mistake.
+fn board(wrong: bool) -> str {
+    let source = """
+@derive(std.Json)
+pub struct State { pub lines: Vec<Vec<f32>> = [] }
+pub fn draw(s: State, mut p: panel.Picture) {
+    for one in s.lines { p.path(one, 3.0, p.colors.text) }
+}
+pub fn on(mut s: State, e: panel.Event) {
+    match e {
+        .Down { x, y } => s.lines.push([x, y]),
+        .Drag { x, y } => if !s.lines.is_empty() {
+            let last = s.lines.len() - 1
+            s.lines[last].push(x)
+            s.lines[last].push(y)
+        },
+        _ => {},
+    }
+}
+"""
+    "{\"id\":\"board\",\"title\":\"Whiteboard\",\"source\":${std.json.encode(if wrong { source.replace("lines.push([x, y])", "lines.add(x)") } else { source.clone() })}}"
+}
+
 fn answer(fd: std.os.Fd, body: str) needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
     let last = last_message(body)
-    if last.contains("tool_result") {
+    if last.contains("It did not build") { tool(fd, "panel_make", board(false))? }
+    else if last.contains("image/png") { words(fd, 1, 0, "I see your drawing.")? }
+    else if last.contains("It is running in the window") { words(fd, 1, 0, "Your whiteboard is ready.")? }
+    else if last.contains("a whiteboard") { tool(fd, "panel_make", board(true))? }
+    else if last.contains("What did I draw") { tool(fd, "look", "{\"id\":\"board\"}")? }
+    else if last.contains("tool_result") {
         words(fd, 1, 0, if last.contains("exactly one conversation") { "That is not allowed." } else { "The notes are on the left now." })?
     } else if last.contains("notes on the left") { tool(fd, "workspace_apply", NOTES)? }
     else if last.contains("remove the conversation") { tool(fd, "workspace_apply", BAD)? }

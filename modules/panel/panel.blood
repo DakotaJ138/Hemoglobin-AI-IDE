@@ -1,0 +1,189 @@
+/// Panels made on request. Each is a small program: a `State`, a `draw` that shows it and an `on`
+/// that changes it. The window runs it and passes on what the person does.
+namespace panel
+
+/// Something the person did in the panel. Positions are in points from its top left corner.
+@derive(std.Json, Eq, Show)
+pub enum Event {
+    Down { x: f32, y: f32 }
+    /// Moving while pressed, also outside the panel.
+    Drag { x: f32, y: f32 }
+    Up { x: f32, y: f32 }
+    Wheel { dy: f32 }
+    /// Typed or pasted words.
+    Typed { text: str }
+    /// Enter, Backspace, Delete, Tab, Left, Right, Up, Down, Home, End, or a shortcut such as ctrl+z.
+    Key { name: str }
+    /// The time asked for with `Picture.again` has come.
+    Tick
+}
+
+/// One thing drawn. Later marks lie on top.
+@derive(std.Json, Eq, Show)
+pub enum Mark {
+    /// `points` is x, y, x, y, ...
+    Path { points: Vec<f32>, width: f32, color: str }
+    Fill { x: f32, y: f32, w: f32, h: f32, color: str }
+    Disc { x: f32, y: f32, r: f32, color: str }
+    Words { x: f32, y: f32, w: f32, size: f32, color: str, text: str }
+}
+
+/// The window's colors, as #rrggbb.
+@derive(std.Json, Eq, Show)
+pub struct Colors { pub accent: str, pub surface: str, pub text: str, pub muted: str }
+
+@derive(std.Json, Eq, Show)
+pub enum ToPanel {
+    /// Size and colors, at the start and whenever they change.
+    Room { w: f32, h: f32, colors: Colors }
+    /// The state kept from last time, as JSON.
+    Kept(str)
+    On(Event)
+}
+
+@derive(std.Json, Eq, Show)
+pub enum FromPanel {
+    /// Keep the first `keep` marks and put `marks` after them. `again_ms` above zero asks for a Tick.
+    Show { keep: u64, marks: Vec<Mark>, again_ms: u32 }
+    /// The state as JSON, to keep.
+    Keep(str)
+}
+
+/// What `draw` draws on.
+pub struct Picture {
+    pub w: f32
+    pub h: f32
+    pub colors: Colors
+    pub marks: Vec<Mark> = []
+    pub again_ms: u32 = 0
+}
+
+/// A line through all points, given as x, y, x, y, ...
+pub fn Picture.path(mut p: Picture, points: Vec<f32>, width: f32, color: str) {
+    p.marks.push(.Path { points: points.clone(), width, color: color.clone() })
+}
+
+pub fn Picture.line(mut p: Picture, x1: f32, y1: f32, x2: f32, y2: f32, width: f32, color: str) {
+    p.marks.push(.Path { points: [x1, y1, x2, y2], width, color: color.clone() })
+}
+
+pub fn Picture.fill(mut p: Picture, x: f32, y: f32, w: f32, h: f32, color: str) {
+    p.marks.push(.Fill { x, y, w, h, color: color.clone() })
+}
+
+pub fn Picture.disc(mut p: Picture, x: f32, y: f32, r: f32, color: str) {
+    p.marks.push(.Disc { x, y, r, color: color.clone() })
+}
+
+/// Words from the top left at `x`, `y`, wrapped to the width `w`.
+pub fn Picture.words(mut p: Picture, x: f32, y: f32, w: f32, size: f32, color: str, text: str) {
+    p.marks.push(.Words { x, y, w, size, color: color.clone(), text: text.clone() })
+}
+
+/// Asks for a `Tick` after `ms`, to animate.
+pub fn Picture.again(mut p: Picture, ms: u32) { p.again_ms = ms }
+
+/// Text the person can write in. Give it every event and draw it with `Picture.writing`.
+@derive(std.Json, Eq, Show)
+pub struct Writing {
+    pub text: str = ""
+    /// Bytes before the caret.
+    pub caret: u64 = 0
+}
+
+priv fn Writing.before(w: Writing) -> u64 { if w.caret == 0 { 0 } else { w.text.floor_char_boundary(w.caret - 1) } }
+
+priv fn Writing.after(w: Writing) -> u64 {
+    let at = w.caret + 1
+    while at < w.text.len() && w.text.floor_char_boundary(at) != at { at += 1 }
+    if at > w.text.len() { w.text.len() } else { at }
+}
+
+priv fn Writing.line_start(w: Writing, from: u64) -> u64 {
+    let at = from
+    while at > 0 && w.text.byte(at - 1) != '\n' { at -= 1 }
+    at
+}
+
+priv fn Writing.line_end(w: Writing, from: u64) -> u64 {
+    let at = from
+    while at < w.text.len() && w.text.byte(at) != '\n' { at += 1 }
+    at
+}
+
+priv fn Writing.put(mut w: Writing, from: u64, to: u64, text: str) {
+    w.text = "${w.text[0..from]}$text${w.text[to..w.text.len()]}"
+    w.caret = from + text.len()
+}
+
+/// Takes one event. False when it isn't for text.
+pub fn Writing.on(mut w: Writing, e: Event) -> bool {
+    let at = w.caret
+    match e {
+        .Typed { text } => w.put(at, at, text),
+        .Key { name } => match name {
+            "Enter" => w.put(at, at, "\n"),
+            "Backspace" => w.put(w.before(), at, ""),
+            "Delete" => w.put(at, w.after(), ""),
+            "Left" => w.caret = w.before(),
+            "Right" => w.caret = w.after(),
+            "Home" => w.caret = w.line_start(at),
+            "End" => w.caret = w.line_end(at),
+            "Up" => {
+                let start = w.line_start(at)
+                if start == 0 { w.caret = 0 } else {
+                    let above = w.line_start(start - 1)
+                    let want = above + (at - start)
+                    w.caret = w.text.floor_char_boundary(if want < start { want } else { start - 1 })
+                }
+            },
+            "Down" => {
+                let end = w.line_end(at)
+                if end == w.text.len() { w.caret = end } else {
+                    let want = end + 1 + (at - w.line_start(at))
+                    let last = w.line_end(end + 1)
+                    w.caret = w.text.floor_char_boundary(if want < last { want } else { last })
+                }
+            },
+            _ => return false,
+        },
+        _ => return false,
+    }
+    true
+}
+
+/// Draws the text with its caret.
+pub fn Picture.writing(mut p: Picture, w: Writing, x: f32, y: f32, width: f32, size: f32, color: str) {
+    let at = w.text.floor_char_boundary(if w.caret < w.text.len() { w.caret } else { w.text.len() })
+    p.words(x, y, width, size, color, "${w.text[0..at]}\u{258f}${w.text[at..w.text.len()]}")
+}
+
+pub fn line_of<T: std.Json>(message: T) -> str {
+    let text = std.json.encode(message)
+    text.push("\n")
+    text
+}
+
+/// Cuts a byte stream into lines, keeping an unfinished one for later.
+pub struct Lines { priv rest: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+pub fn Lines.new() -> Lines { Lines {} }
+
+/// The complete lines after adding `chunk`. A line that isn't UTF-8 is dropped.
+pub fn Lines.feed(mut l: Lines, chunk: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in chunk {
+        if b != '\n' { l.rest.push_byte(b); continue }
+        let text = l.rest.to_str() catch { std.Malformed { .. } => "" }
+        if !text.trim().is_empty() { out.push(text) }
+        l.rest.clear()
+    }
+    out
+}
+
+/// How many marks at the start of both pictures are the same.
+pub fn same_start(a: Vec<Mark>, b: Vec<Mark>) -> u64 {
+    let n: u64 = 0
+    while n < a.len() && n < b.len() && a[n] == b[n] { n += 1 }
+    n
+}

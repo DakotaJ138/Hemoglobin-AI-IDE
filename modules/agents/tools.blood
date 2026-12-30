@@ -26,12 +26,50 @@ priv const APPLY_INPUT: str = r##"{"type":"object","required":["base","why","ops
 "look":{"type":"object","description":"look: replaces all of {accent, background, surface, text, font_size, gap}. Colors are #rrggbb."}
 }}}}}"##
 
+priv const MAKE_INPUT: str = r#"{"type":"object","required":["id","title","source"],"properties":{
+"id":{"type":"string","description":"Lower case letters, digits and dashes. An existing id replaces that panel and keeps its state."},
+"title":{"type":"string"},
+"source":{"type":"string","description":"The Blood source, without a namespace line."}}}"#
+priv const ID_INPUT: str = r#"{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}"#
+priv const LOOK_INPUT: str = r#"{"type":"object","properties":{"id":{"type":"string","description":"A panel. The whole window if left out."}}}"#
+
+/// How to write a panel, for a model that has seen little Blood.
+priv const MAKE: str = """
+Make a panel of any kind the person asks for (whiteboard, notes, timer, chart, controls) by writing it in Blood. It is built in seconds and put in the window; use workspace_apply to place it elsewhere. If it doesn't build you get the errors: correct them and call again. Panels can't use files, network or other programs.
+The source has three parts. This whole example is a whiteboard:
+@derive(std.Json)
+pub struct State { pub lines: Vec<Vec<f32>> = [] }
+pub fn draw(s: State, mut p: panel.Picture) {
+    for one in s.lines { p.path(one, 3.0, p.colors.text) }
+}
+pub fn on(mut s: State, e: panel.Event) {
+    match e {
+        .Down { x, y } => s.lines.push([x, y]),
+        .Drag { x, y } => if !s.lines.is_empty() {
+            let last = s.lines.len() - 1
+            s.lines[last].push(x)
+            s.lines[last].push(y)
+        },
+        .Key { name } => if name == "ctrl+z" { let _ = try s.lines.pop() },
+        _ => {},
+    }
+}
+State needs @derive(std.Json) (on its own structs too) and a default for every field. It is kept between runs; keep in it what you want to read later with panel_read.
+Events: Down, Drag, Up {x, y}; Wheel {dy}; Typed {text}; Key {name} (Enter, Backspace, Left, ctrl+z ...); Tick.
+Picture: p.w, p.h; p.colors.text, .muted, .accent, .surface (or "#rrggbb"); p.path([x, y, x, y, ...], width, color); p.line(x1, y1, x2, y2, width, color); p.fill(x, y, w, h, color); p.disc(x, y, r, color); p.words(x, y, w, size, color, text); p.again(ms) asks for a Tick. Positions and sizes are f32.
+Text to type in: a field `pub note: panel.Writing = panel.Writing {}`, `let _ = s.note.on(e)` in on, `p.writing(s.note, x, y, w, size, color)` in draw.
+Blood: `let` variables can change; no semicolons needed; `for i in 0..n`; `if c { a } else { b }` gives a value; "text $$name $${a + b}"; `n.to_f32()`; `x.round().to_i64()`; numbers don't convert by themselves; `.clone()` to keep a copy of a string or list.
+"""
+
 priv fn tool_list() -> Vec<(str, str, str)> {
     let kinds: Vec<str> = []
     for (name, about) in workspace.content_kinds() { kinds.push("$name: $about") }
     [
         ("workspace_get", "The window as a document: its version, panels and look.", NO_INPUT),
         ("workspace_apply", "Change the window. All ops apply, or none do and you are told why. Kinds: row, col (groups); ${std.text.join(kinds, " ")}", APPLY_INPUT),
+        ("panel_make", MAKE, MAKE_INPUT),
+        ("panel_read", "The state of a made panel, such as what the person wrote or drew, and its source.", ID_INPUT),
+        ("look", "A picture of the window or one panel, to see what the person sees or drew.", LOOK_INPUT),
         ("workspace_undo", "Go back one change.", NO_INPUT),
         ("layout_save", "Save the current layout under a name.", NAME_INPUT),
         ("layout_load", "Put a saved layout on screen.", NAME_INPUT),
@@ -46,6 +84,12 @@ priv fn rpc(id: std.json.Value, key: str, value: std.json.Value) -> std.json.Val
 pub fn tool_result(id: std.json.Value, text: str, failed: bool) -> std.json.Value {
     let blocks: Vec<std.json.Value> = [json_of([("type", json_str("text")), ("text", json_str(text))])]
     rpc(id, "result", json_of([("content", .List { items: blocks.items }), ("isError", .Bool { value: failed })]))
+}
+
+/// An answer that is a picture.
+pub fn tool_picture(id: std.json.Value, png: str) -> std.json.Value {
+    let blocks: Vec<std.json.Value> = [json_of([("type", json_str("image")), ("data", json_str(png)), ("mimeType", json_str("image/png"))])]
+    rpc(id, "result", json_of([("content", .List { items: blocks.items })]))
 }
 
 pub fn tool_step(message: std.json.Value) -> ToolStep {

@@ -7,5 +7,6 @@ Package {
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "widgets", source: .Path { path: "../../modules/widgets" }, allow_ffi: true }
         Dep { name: "protocol", source: .Path { path: "../../modules/protocol" } }
+        Dep { name: "panel", source: .Path { path: "../../modules/panel" } }
     ]
 }

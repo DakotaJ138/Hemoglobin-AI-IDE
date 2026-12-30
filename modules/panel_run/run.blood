@@ -1,0 +1,42 @@
+/// Runs a panel made on request and talks to the window for it.
+namespace panel_run
+
+/// Runs a panel until the window closes its input.
+pub fn run<S: std.Json + std.Clone + std.Storable>(first: S, draw: |S, mut panel.Picture| -> (), on: |mut S, panel.Event| -> ()) -> u8 needs { std.sys.Stdio } {
+    let s = first.clone()
+    let kept = std.json.encode(s)
+    let lines = panel.Lines.new()
+    let shown: Vec<panel.Mark> = []
+    let room: Option<(f32, f32, panel.Colors)> = .None
+    let buf = std.bytes.Bytes.new()
+    loop {
+        buf.clear()
+        let n = std.sys.Stdio.read_in(mut buf) ?? 0
+        if n == 0 { return 0 }
+        let settled = false
+        for text in lines.feed(buf.view_of()) {
+            let message = std.json.decode<panel.ToPanel>(text) catch { std.json.Bad { .. } => continue }
+            match move message {
+                .Room { w, h, colors } => room = .Some((w, h, colors.clone())),
+                // A state written by an older version of this panel may not fit any more.
+                .Kept(json) => if (try std.json.decode<S>(json)).ok() is .Some(old) { s = old; kept = json.clone() },
+                .On(e) => {
+                    if !(e is .Drag { .. } | .Tick) { settled = true }
+                    on(mut s, e)
+                },
+            }
+        }
+        let .Some((w, h, colors)) = room.clone() else { continue }
+        let p = panel.Picture { w, h, colors }
+        draw(s, mut p)
+        let keep = panel.same_start(shown, p.marks)
+        let rest: Vec<panel.Mark> = []
+        for m in p.marks[keep..p.marks.len()] { rest.push(m.clone()) }
+        std.sys.Stdio.write_out(panel.line_of(panel.FromPanel.Show { keep, marks: rest, again_ms: p.again_ms })) catch { _ => return 0 }
+        shown = p.marks.clone()
+        if settled {
+            let now = std.json.encode(s)
+            if now != kept { std.sys.Stdio.write_out(panel.line_of(panel.FromPanel.Keep(now.clone()))) catch { _ => return 0 }; kept = now }
+        }
+    }
+}

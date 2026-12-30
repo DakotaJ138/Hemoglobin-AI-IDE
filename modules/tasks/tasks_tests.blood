@@ -1,0 +1,29 @@
+namespace tasks.tasks_tests
+
+test "Claude can't skip the check, and a restart leaves nothing running" {
+    let b = tasks.Board {}
+    let id = b.add("Jump", "make it jump", ["blood", "test"])
+    let .Some(at) = b.find(id) else { assert false; return }
+    assert !b.set(at, .Completed)
+    assert b.set(at, .Active)
+    assert !b.set(at, .Completed)
+    assert b.running() == .Some(at)
+    assert b.set(at, .Checking)
+    assert b.interrupt_all() == [at]
+    assert b.running() is .None
+    assert b.set(at, .Active) && b.set(at, .Checking) && b.set(at, .Completed)
+    assert b.interrupt_all().is_empty()
+}
+
+test "the log rebuilds the board" {
+    let b = tasks.Board {}
+    let _ = b.add("One", "a", [])
+    let _ = b.add("Two", "b", [])
+    let c = tasks.Board {}
+    for t in b.list { c.replay(std.json.decode<tasks.Task>(std.json.encode(t))?) }
+    let changed = c.list[0].clone()
+    changed.phase = .Paused
+    c.replay(changed)
+    assert c.list.len() == 2 && c.list[0].phase == .Paused && c.list[1] == b.list[1]
+    assert c.next_planned() == .Some(1)
+}

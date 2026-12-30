@@ -10,6 +10,10 @@ pub enum Msg {
     Undo
     /// Typing paused, so a layout that was waiting may appear.
     Settle
+    /// The person did something in a made panel.
+    Did { id: str, event: panel.Event }
+    /// A made panel drew itself anew, or something outside `State.screen` changed.
+    Redraw
 }
 
 struct Paint {
@@ -83,13 +87,14 @@ fn panel(s: State, p: workspace.Panel, paint: Paint, w: f32, h: f32, mut v: ui.V
         }
         return
     }
-    let card = v.style(ui.Style { bg: .Some(paint.surface), radius: 10.0, pad: ui.Insets.all(14.0), clip_children: true })
+    let card = v.style(ui.Style { bg: .Some(paint.surface), radius: 10.0, pad: ui.Insets.all(CARD_PAD), clip_children: true })
     let head = v.style(ui.Style { color: .Some(paint.muted), font: ui.Font.sized(paint.size * 0.85, ui.FACE_SEMIBOLD) })
-    v.col(p.id, ui.Box { style: card, w: .Fixed(w), h: .Fixed(h), gap: 10.0 }) { mut v =>
-        if !p.title.is_empty() { v.text_box("title", p.title, .Fill, .Hug, head) }
+    v.col(p.id, ui.Box { style: card, w: .Fixed(w), h: .Fixed(h), gap: BESIDE_TITLE }) { mut v =>
+        if !p.title.is_empty() { v.text_box("title", p.title, .Fill, .Fixed(title_height(paint.size)), head) }
         match p.kind {
             "conversation" => conversation(s, paint, mut v),
             "tasks" => tasks(s, paint, mut v),
+            "made" => made(s, p, paint, inner(p, paint.size, w, h), mut v),
             _ => {
                 let body = v.style(ui.Style { color: .Some(paint.text), font: ui.Font.sized(paint.size, 0u8) })
                 v.scroll("body", ui.Box { h: .Fill }) { mut v => v.text_box("text", p.text, .Fill, .Hug, body) }
@@ -123,7 +128,7 @@ fn conversation(s: State, paint: Paint, mut v: ui.View<Msg>) {
     })
     let small = v.style(ui.Style {
         color: .Some(paint.text), font: ui.Font.aligned(paint.size * 0.9, ui.FACE_MEDIUM, .Center)
-        radius: 8.0, bg: .Some(paint.accent.with_alpha(0.35))
+        radius: 8.0, bg: .Some(paint.accent.with_alpha(0.35)), pad: ui.Insets.xy(4.0, std.f32.max(0.0, 12.0 - paint.size * 0.12))
     })
     let tall: ui.Sizing = .Fixed(paint.size + 24.0)
     let wide: ui.Sizing = .Fixed(paint.size * 3.0 + 28.0)

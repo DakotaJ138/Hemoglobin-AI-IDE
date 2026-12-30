@@ -3,7 +3,7 @@
 namespace shell
 
 fn read_core(inbox: std.sync.Channel<str>) needs { std.sys.Stdio } {
-    let lines = protocol.Lines.new()
+    let lines = panel.Lines.new()
     let buf = std.bytes.Bytes.new()
     loop {
         buf.clear()
@@ -15,9 +15,30 @@ fn read_core(inbox: std.sync.Channel<str>) needs { std.sys.Stdio } {
 }
 
 fn tell(mut s: widgets.State) needs { std.sys.Stdio } {
-    for m in s.out { std.sys.Stdio.write_out(protocol.line_of(m)) ?? () }
+    for m in s.out { std.sys.Stdio.write_out(panel.line_of(m)) ?? () }
     s.out.clear()
 }
+
+/// The size of the window, once it has been drawn.
+fn size_of(scene: ui.Scene<widgets.Msg>) -> Option<ui.Rect> { scene.rect_of(ui.key("window")) }
+
+/// Draws what the window shows once more, off screen, saves it for Claude and says where a panel
+/// is in it. A window on screen can't be read back everywhere.
+fn picture(s: widgets.State, room: (f32, f32), path: str, id: str) -> protocol.ToCore needs { ui.WindowHost } {
+    let whole = protocol.Area { x: 0.0, y: 0.0, w: room.0, h: room.1 }
+    let sh = ui.Window.open(room.0, room.1, "", .Dark, ui.SurfaceMode.Headless)
+    if !sh.is_open() { return .Looked { ok: false, window: whole, area: .None } }
+    let scene = ui.Scene.open<widgets.Msg>(64, room.0, room.1)
+    scene.prefer(.Instant)
+    let kind = scene.step_with(s, mut sh, ui.OutlineText {}, widgets.draw)
+    let _ = sh.present_offscreen(mut scene, kind, false)
+    let ok = sh.screenshot(path)
+    let part: Option<protocol.Area> = if id.is_empty() { .None } else { area(scene.rect_of(s.panel_id(id))) }
+    sh.close()
+    .Looked { ok, window: whole, area: part }
+}
+
+fn area(r: Option<ui.Rect>) -> Option<protocol.Area> { if r is .Some(a) { .Some(protocol.Area { x: a.x, y: a.y, w: a.w, h: a.h }) } else { .None } }
 
 /// Runs `body` on the window's drawing. False when there is no window.
 fn look(mut r: ui.app.Runner<ui.app.Main, widgets.Msg>, body: |mut ui.Scene<widgets.Msg>| -> bool) -> bool {
@@ -30,12 +51,15 @@ fn look(mut r: ui.app.Runner<ui.app.Main, widgets.Msg>, body: |mut ui.Scene<widg
     false
 }
 
-fn window(inbox: std.sync.Channel<str>) needs { ui.WindowHost, std.sys.Stdio, std.sys.Clock } {
+fn window(inbox: std.sync.Channel<str>) needs { ui.WindowHost, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
     let r = ui.app.Runner.open<ui.app.Main, widgets.Msg>()
     defer r.close()
     r.set_idle_wait_ms(16)
     let s = widgets.State.new()
     s.out.push(.Ready)
+    let panels = Vec.new_linear<Panel>()
+    defer stop_panels(move panels)
+    let looks: Vec<(str, str)> = []
     loop {
         s.now = std.sys.Clock.now()
         let gone = false
@@ -48,12 +72,20 @@ fn window(inbox: std.sync.Channel<str>) needs { ui.WindowHost, std.sys.Stdio, st
             }
         }
         if !heard.is_empty() { s.follow = look(mut r, { mut scene => widgets.at_end(s, scene) }) }
+        for text in heard {
+            if (try std.json.decode<protocol.ToShell>(text)).ok() is .Some(.Look { path, id }) { looks.push((path.clone(), id.clone())) }
+        }
         for text in move heard { let _ = r.send(mut s, ui.app.MAIN, .Heard(move text), widgets.on) }
         if gone { break }
         if s.held is .Some(_) && !s.typing() { let _ = r.send(mut s, ui.app.MAIN, .Settle, widgets.on) }
+        let room: (f32, f32) = (0.0, 0.0)
+        let _ = look(mut r, { mut scene => if size_of(scene) is .Some(a) { room = (a.w, a.h) }; true })
+        if run_panels(mut panels, mut s, room) { let _ = r.send(mut s, ui.app.MAIN, .Redraw, widgets.on) }
         tell(mut s)
         let open = r.next(mut s, { _s, mut sh => sh.window(ui.app.MAIN, "Hemoglobin", 1200.0, 780.0) }, { _id, s, mut v => widgets.draw(s, mut v) }, widgets.on)
         if s.follow { let _ = look(mut r, { mut scene => widgets.to_end(s, mut scene) }); s.follow = false }
+        for (path, id) in looks { s.out.push(picture(s, room, path, id)) }
+        looks.clear()
         if !open { s.out.push(.Closed); tell(mut s); break }
     }
 }

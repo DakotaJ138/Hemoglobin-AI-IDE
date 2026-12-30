@@ -19,6 +19,22 @@ pub struct Task {
     pub failed: bool = false
 }
 
+/// A panel Claude wrote. The Shell runs `program` while the panel is in the window.
+@derive(std.Json, Eq, Show)
+pub struct Made {
+    pub id: str
+    /// Empty while it is being built.
+    pub program: str = ""
+    /// What it kept from last time, as JSON.
+    pub state: str = ""
+    /// Why it isn't running, for the person.
+    pub trouble: str = ""
+}
+
+/// Where a panel is in a picture of the window, all in points.
+@derive(std.Json, Eq, Show, Copy)
+pub struct Area { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
 /// Everything on screen.
 @derive(std.Json, Eq, Show)
 pub struct Screen {
@@ -29,6 +45,7 @@ pub struct Screen {
     pub tasks: Vec<Task> = []
     pub busy: bool = false
     pub draft: str = ""
+    pub made: Vec<Made> = []
 }
 
 @derive(std.Json, Eq, Show)
@@ -42,6 +59,10 @@ pub enum ToShell {
     /// The last started task ended.
     TaskEnded { failed: bool }
     Busy(bool)
+    /// A made panel is new or has changed.
+    Made(Made)
+    /// Save a picture of the window to `path`, for Claude. `id` is the panel to find in it, or empty.
+    Look { path: str, id: str }
 }
 
 @derive(std.Json, Eq, Show)
@@ -53,29 +74,13 @@ pub enum ToCore {
     Stop
     Undo
     Closed
-}
-
-pub fn line_of<T: std.Json>(message: T) -> str {
-    let text = std.json.encode(message)
-    text.push("\n")
-    text
-}
-
-/// Cuts a byte stream into lines, keeping an unfinished one for later.
-pub struct Lines { priv rest: std.bytes.Bytes = std.bytes.Bytes.new() }
-
-pub fn Lines.new() -> Lines { Lines {} }
-
-/// The complete lines after adding `chunk`. A line that isn't UTF-8 is dropped.
-pub fn Lines.feed(mut l: Lines, chunk: [u8]) -> Vec<str> {
-    let out: Vec<str> = []
-    for b in chunk {
-        if b != '\n' { l.rest.push_byte(b); continue }
-        let text = l.rest.to_str() catch { std.Malformed { .. } => "" }
-        if !text.trim().is_empty() { out.push(text) }
-        l.rest.clear()
-    }
-    out
+    /// A made panel has drawn itself for the first time.
+    Running(str)
+    /// What a made panel wants kept.
+    Kept { id: str, state: str }
+    Broke { id: str, why: str }
+    /// The picture is saved, or not. `window` is the size of all of it in points.
+    Looked { ok: bool, window: Area, area: Option<Area> }
 }
 
 /// Applies one Core message to what the Shell shows.
@@ -91,6 +96,11 @@ pub fn Screen.take(mut s: Screen, message: ToShell) {
             s.tasks[last].done = true
             s.tasks[last].failed = failed
         },
+        .Made(m) => {
+            for i in 0..s.made.len() { if s.made[i].id == m.id { s.made[i] = m.clone(); return } }
+            s.made.push(m.clone())
+        },
+        .Look { .. } => {},
         .Busy(on) => { s.busy = on; if !on { s.partial = "" } },
     }
 }

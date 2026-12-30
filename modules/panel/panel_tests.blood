@@ -1,0 +1,17 @@
+namespace panel.panel_tests
+
+test "writing goes where the caret is, also around letters of several bytes" {
+    let w = panel.Writing {}
+    for e in [panel.Event.Typed { text: "héllo" }, .Key { name: "Enter" }, .Typed { text: "ab" }, .Key { name: "Up" }, .Key { name: "Backspace" }] { assert w.on(e) }
+    assert w.text == "éllo\nab" && w.caret == 0
+    for name in ["Down", "End", "Left", "Delete", "Delete"] { assert w.on(.Key { name: name.clone() }) }
+    assert w.text == "éllo\na"
+    assert !w.on(.Tick)
+}
+
+test "only what changed in a picture is sent" {
+    let a: Vec<panel.Mark> = [.Disc { x: 1.0, y: 1.0, r: 1.0, color: "#ffffff" }, .Disc { x: 2.0, y: 1.0, r: 1.0, color: "#ffffff" }]
+    let b = a.clone()
+    b[1] = .Disc { x: 3.0, y: 1.0, r: 1.0, color: "#ffffff" }
+    assert panel.same_start(a, a) == 2 && panel.same_start(a, b) == 1 && panel.same_start([], b) == 0
+}

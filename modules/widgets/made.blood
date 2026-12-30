@@ -1,0 +1,161 @@
+/// Panels Claude wrote: showing what they draw and passing on what the person does in them.
+namespace widgets
+
+const CARD_PAD: f32 = 14.0
+const BESIDE_TITLE: f32 = 10.0
+/// A canvas holds 256 strokes.
+const STROKES: u64 = 250
+
+fn title_height(size: f32) -> f32 { size * 1.4 }
+
+/// The size of a panel's content, inside its card and below its title.
+fn inner(p: workspace.Panel, size: f32, w: f32, h: f32) -> (f32, f32) {
+    let head = if p.title.is_empty() { 0.0 } else { title_height(size) + BESIDE_TITLE }
+    (std.f32.max(1.0, w - 2.0 * CARD_PAD), std.f32.max(1.0, h - 2.0 * CARD_PAD - head))
+}
+
+/// The made panels in a window of this size, each with the size of its content.
+pub fn rooms(doc: workspace.Document, w: f32, h: f32) -> Vec<(str, f32, f32)> {
+    let out: Vec<(str, f32, f32)> = []
+    let gap = doc.look.gap.to_f32()
+    find_rooms(doc.root, doc.look.font_size.to_f32(), gap, w - 2.0 * gap, h - 2.0 * gap, mut out)
+    out
+}
+
+fn find_rooms(p: workspace.Panel, size: f32, gap: f32, w: f32, h: f32, mut out: Vec<(str, f32, f32)>) {
+    if p.is_group() {
+        let across = p.kind == "row"
+        let each = sizes(p.children, if across { w } else { h }, gap)
+        for i in 0..p.children.len() {
+            if p.children[i].hidden { continue }
+            find_rooms(p.children[i], size, gap, if across { each[i] } else { w }, if across { h } else { each[i] }, mut out)
+        }
+    } else if p.kind == "made" {
+        let (iw, ih) = inner(p, size, w, h)
+        out.push((p.id.clone(), iw, ih))
+    }
+}
+
+/// The colors a made panel draws with.
+pub fn panel_colors(look: workspace.Look) -> panel.Colors {
+    let (tr, tg, tb) = workspace.parse_color(look.text) ?? (255, 255, 255)
+    let (br, bg, bb) = workspace.parse_color(look.surface) ?? (0, 0, 0)
+    let muted = "#${pair(mix(tr, br))}${pair(mix(tg, bg))}${pair(mix(tb, bb))}"
+    panel.Colors { accent: look.accent.clone(), surface: look.surface.clone(), text: look.text.clone(), muted }
+}
+
+fn mix(a: u8, b: u8) -> u8 { ((a.to_u32() * 65 + b.to_u32() * 35) / 100).to_u8() }
+
+fn pair(v: u8) -> str {
+    let digits = "0123456789abcdef"
+    let high = (v / 16).to_u64()
+    let low = (v % 16).to_u64()
+    "${digits[high..high + 1]}${digits[low..low + 1]}"
+}
+
+/// The id of a made panel's drawing area.
+pub fn State.face_id(s: State, id: str) -> ui.Id { s.panel_id(id).child("face") }
+
+fn made(s: State, p: workspace.Panel, paint: Paint, room: (f32, f32), mut v: ui.View<Msg>) {
+    let (w, h) = room
+    let known: Option<protocol.Made> = .None
+    for m in s.screen.made { if m.id == p.id { known = .Some(m.clone()) } }
+    let trouble: str = match known {
+        .None => "This panel hasn't been made yet.",
+        .Some(m) => if !m.trouble.is_empty() { m.trouble.clone() } else if m.program.is_empty() { "Making this panel..." } else { "" },
+    }
+    if !trouble.is_empty() {
+        let words = v.style(ui.Style { color: .Some(paint.muted), font: ui.Font.sized(paint.size, 0u8) })
+        v.text_box("trouble", trouble, .Fill, .Hug, words)
+        return
+    }
+    let none: Vec<panel.Mark> = []
+    let marks = none
+    for f in s.faces { if f.id == p.id { marks = f.marks.clone() } }
+    // Something to hit even where nothing is drawn.
+    let area = v.style(ui.Style { bg: .Some(paint.surface), clip_children: true })
+    v.stack("face", ui.Box { w: .Fixed(w), h: .Fixed(h), style: area }) { mut v =>
+        let from: u64 = 0
+        while from < marks.len() {
+            if marks[from] is .Words { x, y, w: wide, size, color: ink, text } {
+                let words = v.style(ui.Style { color: .Some(color(ink)), font: ui.Font.sized(size, 0u8) })
+                v.col("words$from", ui.Box { w: .Fixed(w), h: .Fixed(h), pad: ui.Insets { left: std.f32.max(0.0, x), top: std.f32.max(0.0, y), right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.text_box("text", text, .Fixed(wide), .Hug, words)
+                }
+                from += 1
+                continue
+            }
+            // As many shapes as fit on one canvas; a long path goes on in the next.
+            let to = from
+            while to < marks.len() && !(marks[to] is .Words { .. }) { to += 1 }
+            shapes(marks[from..to], from, w, h, mut v)
+            from = to
+        }
+    }
+    let id = p.id
+    let pressed = s.pressed == p.id
+    v.on_input() { move e => match event_of(e, pressed) { .Some(event) => .Send(.Did { id: id.clone(), event }), .None => .Pass } }
+}
+
+struct Stroke { x1: f32, y1: f32, x2: f32, y2: f32, width: f32, color: ui.Color, round: bool }
+
+fn shapes(marks: [panel.Mark], first: u64, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let all: Vec<Stroke> = []
+    for m in marks {
+        match m {
+            .Fill { x, y, w, h, color: ink } => all.push(Stroke { x1: x, y1: y + h / 2.0, x2: x + w, y2: y + h / 2.0, width: h, color: color(ink), round: false }),
+            .Disc { x, y, r, color: ink } => all.push(Stroke { x1: x - 0.01, y1: y, x2: x + 0.01, y2: y, width: 2.0 * r, color: color(ink), round: true }),
+            .Path { points, width, color: ink } => {
+                let c = color(ink)
+                if points.len() == 2 { all.push(Stroke { x1: points[0] - 0.01, y1: points[1], x2: points[0] + 0.01, y2: points[1], width, color: c, round: true }) }
+                let i: u64 = 0
+                while i + 3 < points.len() {
+                    all.push(Stroke { x1: points[i], y1: points[i + 1], x2: points[i + 2], y2: points[i + 3], width, color: c, round: true })
+                    i += 2
+                }
+            },
+            .Words { .. } => {},
+        }
+    }
+    let from: u64 = 0
+    while from < all.len() {
+        let to = if from + STROKES < all.len() { from + STROKES } else { all.len() }
+        v.canvas("shapes$first.$from", ui.Size { w, h }) { mut c, _t =>
+            for i in from..to {
+                let one = all[i]
+                c.line(ui.canvas.Pt.new(one.x1, one.y1), ui.canvas.Pt.new(one.x2, one.y2), ui.canvas.StrokeStyle { width: one.width, ink: one.color, caps: if one.round { ui.CAP_ROUND } else { 0u32 } })
+            }
+        }
+        from = to
+    }
+}
+
+/// A made panel's event, or nothing for what it doesn't take, which then works as anywhere else.
+fn event_of(e: ui.InputEvent, pressed: bool) -> Option<panel.Event> {
+    match e.kind {
+        .Down { button, .. } => if button is .Left { .Some(.Down { x: e.x, y: e.y }) } else { .None },
+        .Move => if pressed { .Some(.Drag { x: e.x, y: e.y }) } else { .None },
+        .Up { .. } => if pressed { .Some(.Up { x: e.x, y: e.y }) } else { .None },
+        .Cancel => if pressed { .Some(.Up { x: e.x, y: e.y }) } else { .None },
+        .Wheel { dy, .. } => .Some(.Wheel { dy }),
+        .Text { text } => .Some(.Typed { text: text.clone() }),
+        .Key { key, .. } => {
+            // Stop and Undo belong to Hemoglobin.
+            if key is .Escape || (e.mods.cmd && e.mods.shift) { return .None }
+            let name: str = match key {
+                .Space => return .Some(.Typed { text: " " }),
+                .Enter => "Enter", .Backspace => "Backspace", .Delete => "Delete", .Left => "Left", .Right => "Right",
+                .Up => "Up", .Down => "Down", .Home => "Home", .End => "End", .PageUp => "PageUp", .PageDown => "PageDown",
+                .Char { ch } => {
+                    if !e.mods.cmd || ch < 32 || ch > 126 { return .None }
+                    let letter = std.bytes.Bytes.new()
+                    letter.push_byte(ch.to_u8())
+                    "ctrl+${letter.to_str() catch { std.Malformed { .. } => "" }}"
+                },
+                _ => return .None,
+            }
+            .Some(.Key { name })
+        },
+        _ => .None,
+    }
+}

@@ -1,0 +1,122 @@
+/// Work Claude does on the project. Claude can ask for a task to be checked, but only a passed
+/// check, run by Core, completes it.
+namespace tasks
+
+@derive(std.Json, Eq, Show, Copy)
+pub enum Phase {
+    Planned
+    Active
+    /// Core is running the check.
+    Checking
+    /// Waiting for the person to allow something.
+    Waiting
+    Paused
+    /// It was running when Hemoglobin ended.
+    Interrupted
+    Completed
+    /// Claude says it is done and there was nothing to check it with.
+    Unverified
+    Failed
+    Cancelled
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Task {
+    pub id: u64
+    pub title: str
+    /// What the person asked for, in their words where possible.
+    pub goal: str
+    /// The program and arguments that prove it, or empty.
+    pub check: Vec<str> = []
+    pub phase: Phase = .Planned
+    /// Claude Code's id for the worker's conversation.
+    pub session: str = ""
+    /// The project as it was before the task started.
+    pub before: str = ""
+    /// The project when the task last stopped.
+    pub after: str = ""
+    /// The worker's own last words, or why it stopped.
+    pub note: str = ""
+    /// More instructions, given while it wasn't running or to change its direction.
+    pub added: Vec<str> = []
+    pub failed_checks: u32 = 0
+}
+
+/// A task stops trying after this many failed checks and explains instead.
+pub const MAX_FAILED_CHECKS: u32 = 3
+
+pub fn Phase.is_open(p: Phase) -> bool { !(p is .Completed | .Unverified | .Failed | .Cancelled) }
+
+pub fn Phase.is_running(p: Phase) -> bool { p is .Active | .Checking | .Waiting }
+
+pub fn Phase.can_become(from: Phase, to: Phase) -> bool {
+    match from {
+        .Planned | .Paused | .Interrupted => to is .Active | .Cancelled,
+        .Active => to is .Checking | .Waiting | .Paused | .Interrupted | .Failed | .Cancelled | .Unverified,
+        .Waiting => to is .Active | .Paused | .Interrupted | .Failed | .Cancelled,
+        .Checking => to is .Completed | .Active | .Failed | .Paused | .Interrupted | .Cancelled,
+        // New words from the person reopen finished work.
+        .Completed | .Unverified | .Failed => to is .Active,
+        .Cancelled => false,
+    }
+}
+
+pub fn Phase.words(p: Phase) -> str {
+    match p {
+        .Planned => "waiting its turn", .Active => "working", .Checking => "checking", .Waiting => "needs your answer",
+        .Paused => "paused", .Interrupted => "interrupted", .Completed => "done and checked",
+        .Unverified => "done, not checked", .Failed => "didn't work", .Cancelled => "cancelled",
+    }
+}
+
+/// All tasks, oldest first.
+pub struct Board { pub list: Vec<Task> = [] }
+
+pub fn Board.find(b: Board, id: u64) -> Option<u64> {
+    for i in 0..b.list.len() { if b.list[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The one that is running. One worker changes files at a time.
+pub fn Board.running(b: Board) -> Option<u64> {
+    for i in 0..b.list.len() { if b.list[i].phase.is_running() { return .Some(i) } }
+    .None
+}
+
+pub fn Board.next_planned(b: Board) -> Option<u64> {
+    for i in 0..b.list.len() { if b.list[i].phase == .Planned { return .Some(i) } }
+    .None
+}
+
+pub fn Board.add(mut b: Board, title: str, goal: str, check: Vec<str>) -> u64 {
+    let id = b.list.len() + 1
+    b.list.push(Task { id, title: title.clone(), goal: goal.clone(), check: check.clone() })
+    id
+}
+
+/// Moves a task on. False, changing nothing, when that step isn't allowed.
+pub fn Board.set(mut b: Board, at: u64, to: Phase) -> bool {
+    if !b.list[at].phase.can_become(to) { return false }
+    b.list[at].phase = to
+    true
+}
+
+/// Puts back one task from the event log, which holds each task whole after every change.
+pub fn Board.replay(mut b: Board, task: Task) {
+    if b.find(task.id) is .Some(i) { b.list[i] = task.clone() } else { b.list.push(task.clone()) }
+}
+
+/// Nothing is still running after a restart, so nothing may claim to be.
+pub fn Board.interrupt_all(mut b: Board) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..b.list.len() {
+        if b.list[i].phase.is_running() { b.list[i].phase = .Interrupted; out.push(i) }
+    }
+    out
+}
+
+/// One line for Claude.
+pub fn Task.line(t: Task) -> str {
+    let note = if t.note.is_empty() { "" } else { " Last note: ${t.note}" }
+    "Task ${t.id} '${t.title}': ${t.phase.words()}.$note"
+}

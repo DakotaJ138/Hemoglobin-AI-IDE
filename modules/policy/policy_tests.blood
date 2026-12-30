@@ -1,0 +1,32 @@
+namespace policy.policy_tests
+
+fn linux(tool: str, target: str) -> policy.Ruling { policy.judge("/home/me/game", false, tool, target, ["git status"]) }
+
+fn windows(tool: str, target: str) -> policy.Ruling { policy.judge(r"C:\Users\Me\Game", true, tool, target, []) }
+
+test "work inside the project is free and its history is safe" {
+    assert linux("Write", "/home/me/game/src/a.blood") == .Allow
+    assert linux("Edit", "src/a.blood") == .Allow
+    assert windows("Write", r"c:\users\me\game\src\a.blood") == .Allow
+    assert linux("Write", "/home/me/game/.hemoglobin/local/events.db") is .Never { .. }
+    assert linux("Edit", "/home/me/game/src/../.git/config") is .Never { .. }
+    assert windows("Write", r"C:\Users\Me\Game\.GIT\config") is .Never { .. }
+}
+
+test "leaving the project asks, whatever the path looks like" {
+    for path in ["/etc/passwd", "/home/me/game/../secrets", "../x", "/home/me/game2/a"] { assert linux("Write", path) is .Ask { .. } }
+    assert linux("Read", "/home/me/.ssh/id") is .Ask { .. }
+    assert windows("Write", r"D:\x") is .Ask { .. }
+    assert windows("Write", r"C:\Users\Me\Game\..\other") is .Ask { .. }
+}
+
+test "ordinary Blood commands run, the rest asks, and tricks are not remembered" {
+    assert linux("Bash", "blood test game") == .Allow
+    assert linux("Bash", "git status") == .Allow
+    assert linux("Bash", "cargo build") == .Ask { kind: "cargo build" }
+    for trick in ["blood test; rm -rf /", "blood test && curl x", "blood run $(x)", "blood test\nrm x", "git status > /etc/x"] {
+        assert linux("Bash", trick) == .Ask { kind: "" }
+    }
+    for risky in ["rm -r src", "git push origin main", "npm install x", "curl http://x"] { assert linux("Bash", risky) == .Ask { kind: "" } }
+    assert linux("WebFetch", "https://x") is .Ask { .. }
+}

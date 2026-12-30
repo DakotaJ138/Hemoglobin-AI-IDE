@@ -15,6 +15,24 @@ pub struct State {
     pub follow: bool = false
     /// Lines for Core, written by the main loop.
     pub out: Vec<protocol.ToCore> = []
+    /// What the made panels show.
+    pub faces: Vec<Face> = []
+    /// The made panel being pressed, which then gets every movement.
+    pub pressed: str = ""
+    /// The made panel that has the keyboard, or empty for the message box.
+    pub typing_in: str = ""
+    /// What the person did in made panels, passed on by the main loop.
+    pub did: Vec<(str, panel.Event)> = []
+}
+
+/// The picture a made panel last drew.
+pub struct Face { pub id: str, pub marks: Vec<panel.Mark> = [] }
+
+/// The marks of one panel, starting empty.
+pub fn State.face(mut s: State, id: str) -> u64 {
+    for i in 0..s.faces.len() { if s.faces[i].id == id { return i } }
+    s.faces.push(Face { id: id.clone() })
+    s.faces.len() - 1
 }
 
 pub fn State.new() -> State {
@@ -29,35 +47,39 @@ pub fn State.note_typing(mut s: State) {
     s.out.push(.Draft(s.field.value.clone()))
 }
 
-/// Where the message box is in the current layout.
-pub fn State.box_id(s: State) -> ui.Id {
+/// Where a panel is in the current layout.
+pub fn State.panel_id(s: State, wanted: str) -> ui.Id {
     let id = ui.key("window")
     let path: Vec<str> = []
-    let _ = path_to(s.screen.doc.root, mut path)
+    let _ = path_to(s.screen.doc.root, wanted, mut path)
     for i in 0..path.len() { id = id.child(path[path.len() - 1 - i]) }
-    id.child("entry").child("say")
+    id
 }
 
-/// The ids from the conversation up to the root.
-fn path_to(p: workspace.Panel, mut path: Vec<str>) -> bool {
-    if p.kind == "conversation" { path.push(p.id.clone()); return true }
-    for c in p.children { if path_to(c, mut path) { path.push(p.id.clone()); return true } }
+/// The ids from a panel up to the root.
+fn path_to(p: workspace.Panel, wanted: str, mut path: Vec<str>) -> bool {
+    if p.id == wanted { path.push(p.id.clone()); return true }
+    for c in p.children { if path_to(c, wanted, mut path) { path.push(p.id.clone()); return true } }
     false
 }
 
-pub fn State.log_id(s: State) -> ui.Id {
-    let id = ui.key("window")
-    let path: Vec<str> = []
-    let _ = path_to(s.screen.doc.root, mut path)
-    for i in 0..path.len() { id = id.child(path[path.len() - 1 - i]) }
-    id.child("log")
+fn talk_of(p: workspace.Panel) -> str {
+    if p.kind == "conversation" { return p.id.clone() }
+    for c in p.children { let hit = talk_of(c); if !hit.is_empty() { return hit } }
+    ""
 }
+
+/// Where the message box is.
+pub fn State.box_id(s: State) -> ui.Id { s.panel_id(talk_of(s.screen.doc.root)).child("entry").child("say") }
+
+pub fn State.log_id(s: State) -> ui.Id { s.panel_id(talk_of(s.screen.doc.root)).child("log") }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Heard(text) => if (try std.json.decode<protocol.ToShell>(text)).ok() is .Some(m) { s.hear(m, mut cmds) },
         .Settle => if s.held.take() is .Some(m) { s.reshape(m, mut cmds) },
         .Typed(change) => {
+            s.typing_in = ""
             let before = s.field.value.clone()
             let _ = s.field.apply_change(change)
             if s.field.value != before { s.note_typing() }
@@ -71,6 +93,12 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         },
         .Stop => if s.screen.busy { s.out.push(.Stop) },
         .Undo => s.out.push(.Undo),
+        .Redraw => {},
+        .Did { id, event } => {
+            if event is .Down { .. } { s.pressed = id.clone(); s.typing_in = id.clone() }
+            if event is .Up { .. } { s.pressed = "" }
+            s.did.push((id.clone(), event.clone()))
+        },
     }
 }
 
@@ -93,5 +121,12 @@ fn State.hear(mut s: State, m: protocol.ToShell, mut cmds: ui.Cmds<Msg>) {
 fn State.reshape(mut s: State, m: protocol.ToShell, mut cmds: ui.Cmds<Msg>) {
     s.held = .None
     s.screen.take(m)
-    cmds.focus(s.box_id())
+    if s.screen.doc.root.find(s.typing_in) is .None { s.typing_in = "" }
+    cmds.focus(if s.typing_in.is_empty() { s.box_id() } else { s.face_id(s.typing_in) })
+}
+
+/// Notes that a made panel can't run, here and for Core.
+pub fn State.broke(mut s: State, id: str, why: str) {
+    for i in 0..s.screen.made.len() { if s.screen.made[i].id == id { s.screen.made[i].trouble = why.clone() } }
+    s.out.push(.Broke { id: id.clone(), why: why.clone() })
 }
