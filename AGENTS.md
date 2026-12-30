@@ -2,6 +2,10 @@
 
 An AI-first development environment. Claude operates it, the human directs it. Start with `README.md` and the design in `docs/`.
 
+## Think as the operator
+
+Claude does the work; the human asks and gives feedback. Design every tool as functions for Claude: typed inputs with units, measurable results, precise errors, many variations per call, no screen needed. Do not build controls, editors or manual steps for people. Screens are for conversation, results and feedback. Keep Stop, undo and approvals. When porting, leave out everything that served a human operator.
+
 ## Blood only
 
 **Everything written here is Blood: application, engines, tools, tests and scripts.** This is the owner's rule and is not negotiable. Do not add C, C++, Python, JavaScript, Lua, PowerShell or shell programs. JSON, Markdown and assets are fine. If Blood cannot do something, stop, record the gap with the exact error or documentation, and ask the owner. Never work around it in another language.

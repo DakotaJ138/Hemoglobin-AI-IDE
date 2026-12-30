@@ -32,6 +32,7 @@ Answered on 30 December 2026.
 | 5 | Open source or commercial? | Open source, under GPL-3.0 (the license file in the repository) |
 | 6 | Which language? | **Blood, for everything we write. Not negotiable.** Claude uses all of Blood's skills and documentation. See [the rule](03-technology-stack.md#the-blood-rule) |
 | 7 | What if a library exists only in another language? | **Rewrite it in Blood** in its own folder under `packages/`, for use by any future software. See [Blood libraries](15-blood-libraries.md) |
+| 8 | Who operates the tools? | **Claude. The human asks and gives feedback.** Tools are functions, not controls. This replaces the brief's "manual tools available" principle. Stop, undo and approvals remain, as the human's authority |
 
 **What GPL-3.0 means here.** Anyone may use, change and sell Hemoglobin, but whoever distributes a changed version must share its source under the same license. MIT, ISC and Apache-2.0 packages can be included. GPL projects become usable if their license version is compatible with GPL-3.0. Claude Code stays a separate program that we run and do not include. Projects without a license remain off limits.
 

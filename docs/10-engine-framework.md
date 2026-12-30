@@ -2,6 +2,21 @@
 
 Every engine, from a 2D game to a CAD kernel, connects through **one protocol**. Claude learns one way to look at and change live things.
 
+## Built for an AI operator
+
+Existing engines were designed around a person at a screen. Ours are not. **An engine here is a set of functions with no interface of its own.**
+
+| Human-first tool | AI-first tool |
+|---|---|
+| Menus, tools, dialogs | Typed functions with units and limits |
+| Look at it and judge | Measurements: volume, stress, clearance, frame time |
+| Try one change at a time | Try many variations in one call and rank them |
+| Error dialog | Exact cause, place and allowed values |
+| Undo by hand | Snapshot and restore around every trial |
+| Draw a contour | State goals and limits, compute the contour |
+
+Claude turns the request into **measurable checks**, produces a result, measures it, corrects it, and only then shows it. Matters of taste go to the person as finished versions to react to.
+
 ## Shape
 
 An engine is a separate program that Core starts, exchanging JSON messages over pipes. **Engines are written in Blood.** Large data such as images and meshes travels as files or shared memory, referenced by name.
@@ -32,7 +47,7 @@ Objects have readable paths and typed properties:
    "suspension_force": {"value": 3121.4, "unit": "N", "writable": false}}}
 ```
 
-Units and ranges are not decoration. They stop Claude confusing N/m with N/mm, and they let Hemoglobin build sliders and charts automatically.
+Units and ranges are not decoration. They stop Claude confusing N/m with N/mm, and they let Claude search safely within limits.
 
 An engine says what it cannot do. Missing abilities are listed in `describe`, never faked.
 
@@ -77,7 +92,7 @@ Engines get no more access than their manifest states, and the user approves it 
 
 Mature C++ engines are deeper than these today, especially in CAD and simulation. We close the gap library by library, in the order given in [Blood libraries](15-blood-libraries.md). In return, Claude can work on every layer.
 
-Hemoglobin's modeling panels for robotics, CAD or terrain are **tools** ([06](06-dynamic-interface.md#making-new-tools)) that speak to an engine. The engine holds the truth; the panel only displays it.
+Hemoglobin's panels only display what an engine holds. They never become a second place to edit it.
 
 ## Proving an engine
 

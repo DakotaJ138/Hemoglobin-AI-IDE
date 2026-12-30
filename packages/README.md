@@ -11,7 +11,6 @@ None yet.
 | `polygon` | Combine, cut and offset 2D shapes | Planned, pilot |
 | `graphics` | Direct3D 12 from Blood | Planned |
 | `sparse` | Large equation systems | Planned |
-| `sketch` | Parametric sketch constraints | Planned |
 | `solid` | Cut and join 3D meshes | Planned |
 | `elements` | Stress, heat and vibration | Planned |
 | `navigation` | Characters finding their way | Planned |

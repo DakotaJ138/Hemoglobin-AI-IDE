@@ -29,6 +29,7 @@ The game is a 2D vehicle on hilly terrain. It is small, visual, easy to judge wi
 | Steps 1 to 8 on a clean Windows computer | Three runs in a row, with no manual repair |
 | False "completed" states | Zero in the recorded history |
 | Core or shell killed mid-task | Work recovers, nothing falsely marked done |
+| Manual work needed from the person | None: no code, values, files or layout changed by hand |
 | Someone who does not program completes it | At least 3 of 5 people |
 
 These targets are our **choices**, not measurements. Adjust them after Phase 0.
@@ -38,14 +39,15 @@ These targets are our **choices**, not measurements. Adjust them after Phase 0.
 - Shell and Core as separate processes, on Windows x64
 - One conversation session and one worker
 - Layout operations, undo, named layouts, two windows
-- Twelve [panel kinds](06-dynamic-interface.md#panel-kinds), and new tools at level 1 and simple level 2
+- A small set of [panel kinds](06-dynamic-interface.md#panel-kinds), and new tools at level 1 and simple level 2
 - `scene2d` engine with a physics package, live values, step and restart
 - Every part written in Blood, and the game too
 - Task states with evidence, pause, redirect, resume
 - Git checkpoints, knowledge records, search
 - Permissions, job limits, spending estimate
 - Text, image and file input, and clicking preview objects
-- Code and diff panels, for those who want them
+- Code and changes shown on request, for reading
+- No manual editing tools. Every step of the demonstration is done by asking
 
 ## Left out, on purpose
 

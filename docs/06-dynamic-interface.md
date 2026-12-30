@@ -1,5 +1,7 @@
 # 06. Dynamic interface architecture
 
+**The screen shows results and takes feedback. It is not a control panel.** Claude arranges it and does the work behind it ([why](../README.md#ai-first-not-human-first)).
+
 **The workspace is a document.** The shell draws whatever the document says. Claude changes the document, never the shell's code. That is why no restart is needed.
 
 ## Tested
@@ -77,29 +79,34 @@ A refused batch returns a specific reason, so Claude can correct it.
 
 - **Conversation and Stop can be moved, restyled or shrunk, but not removed.** A reserved shortcut always restores them.
 - **Undo is instant**, by button, shortcut or saying so. It needs no Claude call.
-- **The user's hands win.** If someone is dragging or typing, Claude's change waits. Manually sized panels are marked, and Claude leaves them alone unless asked.
+- **Never move things mid-sentence.** If the person is typing or playing the preview, a layout change waits for a pause unless they asked for it.
 - **Panels keep their identity.** Moving a panel keeps its scroll position, text and running content.
 - **The keyboard stays where it was.** On Windows, moving a panel made its text field lose keyboard focus, though not its text. Handing focus back right after the switch fixed it. Shell must do this after every layout change, so a sentence being typed is never cut off.
 - **Safe start.** Holding a key at launch opens a plain default layout.
 
-Layouts are saved per project and named: "testing", "sketching", "review". Display details are kept locally, and a missing monitor's panels return to the main window.
+Layouts are saved per project and named: "testing", "comparing", "review". Display details are kept locally, and a missing monitor's panels return to the main window.
 
 ## Panel kinds
 
-MVP: `conversation`, `tasks`, `preview`, `metrics`, `chart`, `vectors`, `inspector`, `log`, `code`, `diff`, `text`, `controls`.
-Later: `terminal`, `web`, `image`, `timeline`, `graph`, `scene3d`, `sketch`.
+MVP: `conversation`, `tasks`, `preview`, `metrics`, `chart`, `vectors`, `compare`, `text`.
+On request, for reading only: `log`, `code`, `diff`.
+Later: `web`, `image`, `timeline`, `graph`, `scene3d`.
+
+`compare` shows versions side by side, so the person can say "the second one, but softer". There are no property editors, sliders or drawing panels.
+
+**Pointing is feedback.** Clicking an object or marking an area tells Claude what "this" means. It changes nothing by itself.
 
 Every kind publishes a schema of its options and data needs. That schema is what Claude reads and what Core validates.
 
 ## Making new tools
 
-When no panel fits, Claude can make one. Use the simplest level that works:
+Most new tools are functions that Claude writes for itself and calls directly, with nothing on screen. A panel is added only when the person needs to see something. When no panel fits, Claude can make one. Use the simplest level that works:
 
 | Level | What it is | Example | Limits |
 |---|---|---|---|
-| 1. Composed | Existing widgets plus data bindings, in JSON | Sliders for spring stiffness beside a force chart | Safe by construction |
-| 2. Live Blood tool | A small Blood program that receives data and returns widgets | A tuner that sweeps values and marks the best | Own process, with limits on time and memory. Blood's package permissions grant no file or network access by default. Acts only through allowed operations |
-| 3. Full Blood tool | A larger Blood program that draws its own content | A custom level editor | Goes through build, tests and permission like any other code |
+| 1. Composed | Existing widgets plus data bindings, in JSON | Force chart beside the running game | Safe by construction |
+| 2. Live Blood tool | A small Blood program that receives data and returns widgets | A search that tries 200 spring settings and shows the best three | Own process, with limits on time and memory. Blood's package permissions grant no file or network access by default. Acts only through allowed operations |
+| 3. Full Blood tool | A larger Blood program that draws its own content | A view of a part under load | Goes through build, tests and permission like any other code |
 
 Tools at every level use the language Claude uses for the rest of the project, so a good tool can grow into an engine or a feature. Compiling makes level 2 slightly slower to appear than a script would be: 0.13 to 0.14 s to rebuild a tiny module on Linux, and longer for the first build.
 

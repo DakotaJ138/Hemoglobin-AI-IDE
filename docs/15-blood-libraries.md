@@ -4,6 +4,8 @@
 
 The surprise from checking this: **less needs rewriting than expected.** Blood programmers have already done much of it.
 
+**Rewrite only what Claude needs to call.** Leave out viewers, editors, interactive tools, dialogs, language bindings and features that exist to help a person work by hand. The sizes below are therefore upper limits, not amounts to port.
+
 ## Already in Blood: adopt, do not rewrite
 
 | Need | Library | License | Outside code in the library itself |
@@ -29,13 +31,14 @@ Sizes are non-blank lines, including comments, in the original's library source.
 
 | # | Folder | Original | Size | License | Why at this point |
 |---|---|---|---|---|---|
-| 1 | `packages/polygon` | Clipper2: combine, cut and offset 2D shapes | 8,700 | Boost 1.0 | **Pilot.** Small, exact, easy to compare. Used by sketches, CAD, 2D games and 3D printing |
-| 2 | `packages/graphics` | Replace the C and Rust graphics layer that `SANG` uses (wgpu-native) with direct Direct3D 12 calls | Written new. SANG's C part is 900 lines; wgpu itself is far larger and was not measured | SANG is MIT | Opens 3D games, CAD views and simulation views |
-| 3 | `packages/sparse` | Large equation systems. AMD for ordering, solver written from published methods | AMD 3,700; CSparse, for comparison, 2,400 | AMD is BSD; CSparse is LGPL-2.1+ | Foundation for sketches and all engineering simulation |
-| 4 | `packages/sketch` | Parametric 2D sketch constraints, written from published methods and compared with SolveSpace | SolveSpace's solver is about 4,400 | SolveSpace is GPL-3.0 | "Make these lines parallel and 40 mm apart" |
-| 5 | `packages/solid` | Manifold: dependable cutting and joining of 3D meshes | 30,800 | Apache-2.0 | Level editing, 3D printing, and a second method beside `garnet` |
-| 6 | `packages/elements` | Finite elements: stress, heat, vibration. A focused subset guided by MFEM | MFEM's element, mesh and algebra parts are 363,000 | BSD | First real engineering simulation. A subset only |
-| 7 | `packages/navigation` | Recast and Detour: characters finding their way | 23,800 | zlib | When a game needs it |
+| 1 | `packages/polygon` | Clipper2: combine, cut and offset 2D shapes | 8,700 | Boost 1.0 | **Pilot.** Small, exact, easy to compare. Used by CAD, 2D games and 3D printing |
+| 2 | `packages/graphics` | Replace the C and Rust graphics layer that `SANG` uses (wgpu-native) with direct Direct3D 12 calls | Written new. SANG's C part is 900 lines; wgpu itself is far larger and was not measured | SANG is MIT | Draws 3D results to the screen and to images Claude can check |
+| 3 | `packages/sparse` | Large equation systems. AMD for ordering, solver written from published methods | AMD 3,700; CSparse, for comparison, 2,400 | AMD is BSD; CSparse is LGPL-2.1+ | Foundation for all engineering simulation |
+| 4 | `packages/solid` | Manifold: dependable cutting and joining of 3D meshes | 30,800 | Apache-2.0 | Shaping parts and game worlds, 3D printing, and a second method beside `garnet` |
+| 5 | `packages/elements` | Finite elements: stress, heat, vibration. A focused subset guided by MFEM | MFEM's element, mesh and algebra parts are 363,000 | BSD | First real engineering simulation. A subset only |
+| 6 | `packages/navigation` | Recast and Detour: characters finding their way | 23,800 | zlib | When a game needs it |
+
+**Dropped: a sketch constraint solver.** It mainly helps people who draw by hand. Claude can compute the coordinates directly. Reconsider only if real projects show a need.
 
 **Later, only when a project needs them:** fluid simulation, more CAD exchange formats, electronics, robotics.
 
@@ -48,7 +51,7 @@ Sizes are non-blank lines, including comments, in the original's library source.
 ## How each rewrite is done
 
 1. **Check first** that no good Blood version exists. New ones appear almost daily.
-2. **Agree scope** with the owner: which parts, and the license.
+2. **List the functions Claude needs** and port only those. Agree the list and license with the owner.
 3. **Record the original:** version, commit, license and authors, in `ORIGIN.md`.
 4. **Port the tests first,** then the code, one part at a time. Write natural Blood, not C++ with Blood spelling.
 5. **Compare results** with the original on the same inputs. The original runs only on a developer's machine and is never shipped or needed to build. Its recorded answers are saved as data, so ordinary tests need Blood alone.
@@ -85,7 +88,7 @@ Hemoglobin lists them automatically in every new project, so Claude looks there 
 
 A rewrite made by following the original source is normally a derived work, so the original license and author credits stay with it.
 
-This matters because the goal is libraries for *any* future software. **Anything built with a GPL library must itself be released under the GPL when it is distributed.** So the order above prefers originals with permissive licenses, and writes `sketch` and the solver in `sparse` from published methods, without copying GPL or LGPL code.
+This matters because the goal is libraries for *any* future software. **Anything built with a GPL library must itself be released under the GPL when it is distributed.** So the order above prefers originals with permissive licenses, and writes the solver in `sparse` from published methods, without copying GPL or LGPL code.
 
 **Recommendation:** Hemoglobin stays GPL-3.0, while each library in `packages/` uses a permissive license wherever its original allows. This is the owner's choice. It is not legal advice.
 

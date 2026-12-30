@@ -18,6 +18,17 @@ This folder is the design only. No application code exists yet.
 4. **Previews and engines run in their own processes** and speak one protocol, so Claude can read and change live objects, not only source code. ([08](docs/08-live-preview.md), [10](docs/10-engine-framework.md))
 5. **Status comes from evidence.** A task is "completed" only when a recorded check passed. ([07](docs/07-async-conversation-and-execution.md#task-states))
 
+## AI-first, not human-first
+
+**Claude does the work. The human asks, looks, and gives feedback.** Hemoglobin is an IDE, not an engine or a set of manual tools. This is the owner's rule and it shapes every part:
+
+- **Tools are functions for Claude**, not buttons for people. A person never has to measure, draw, drag or tune to get a result.
+- **The screen is for conversation, seeing results and giving feedback.** It has no toolbars, property editors or drawing tools.
+- **We build only what replaces the manual labor.** When rewriting a library, everything that existed to serve a human operator is left out.
+- **Authority stays human.** Stop, undo, approvals and pointing at something to discuss it are ways to direct, not labor.
+
+Example: for a bracket, an engineer would measure and draw contours. Here the person says what it must hold and where it mounts. Claude computes the shape, checks strength and clearances by calling functions, and shows the result. The person says "thinner, and round the corners", and Claude updates it.
+
 ## The language rule
 
 **Hemoglobin is written in Blood.** This is fixed by the project owner. It covers the application, engines, tools, tests and build scripts. Libraries that exist only in other languages are [rewritten in Blood](docs/15-blood-libraries.md). Blood is also the default language for what Claude builds with it, so the environment and its products share one language, one skill set and one body of knowledge. The [stack document](docs/03-technology-stack.md#the-blood-rule) says how this is enforced and lists every outside program we still rely on.

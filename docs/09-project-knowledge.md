@@ -72,5 +72,5 @@ Full transcripts stay local and searchable: "what did we say about the camera?" 
 
 - Core checks links and required fields automatically.
 - Claude reviews records at milestones and proposes merging or retiring old ones. It does not silently delete.
-- The user can open and edit any file by hand. Hemoglobin notices and re-indexes.
+- The user corrects records by saying so. The files stay readable, and if one is changed outside Hemoglobin it is noticed and re-indexed.
 - Export is a folder copy. Nothing is locked in.

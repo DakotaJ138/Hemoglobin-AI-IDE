@@ -51,7 +51,7 @@ Use Hemoglobin to build Hemoglobin. Web preview, several workers in separate wor
 
 ## Phase 5: Voice and richer input
 
-Push-to-talk with local speech recognition, interruption by voice, sketch panel, audio and video files.
+Push-to-talk with local speech recognition, interruption by voice, audio and video files.
 **Gate:** the MVP demonstration works by voice.
 
 ## Phase 6: Engines
@@ -72,7 +72,7 @@ Rewrites follow the order in [Blood libraries](15-blood-libraries.md) and do not
 |---|---|
 | Beside Phases 1 to 3 | `polygon`, as the pilot |
 | Before Phase 5 | Bring in `ears` and the microphone code |
-| Before Phase 6 | `graphics`, `sparse`, `sketch`, `solid` |
+| Before Phase 6 | `graphics`, `sparse`, `solid` |
 | During Phase 6 | `elements`, and `navigation` if a game needs it |
 
 ## Order of value

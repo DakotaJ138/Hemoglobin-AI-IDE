@@ -57,4 +57,4 @@ Pictures alone are weak evidence. Claude gets three views:
 
 ## Time controls
 
-Preview panels offer run, pause, step, restart, speed and "return to this moment", as far as the engine supports each. An engine that is not repeatable says so, and Claude must not claim an exact before-and-after comparison from it.
+Claude can run, pause, step, restart, change speed and return to a moment, as far as the engine supports each. The person asks for these in words. The preview itself stays usable, because playing the game is how they judge it. An engine that is not repeatable says so, and Claude must not claim an exact before-and-after comparison from it.
