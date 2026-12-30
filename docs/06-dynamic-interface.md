@@ -94,7 +94,7 @@ Later: `web`, `image`, `timeline`, `graph`, `scene3d`.
 
 `compare` shows versions side by side, so the person can say "the second one, but softer". There are no property editors, sliders or drawing panels.
 
-**Pointing is feedback.** Clicking an object or marking an area tells Claude what "this" means. It changes nothing by itself.
+**Touching is feedback.** The person can click, mark, grab, push or try anything in the result. How that works is in [Live preview](08-live-preview.md#the-result-should-feel-real).
 
 Every kind publishes a schema of its options and data needs. That schema is what Claude reads and what Core validates.
 

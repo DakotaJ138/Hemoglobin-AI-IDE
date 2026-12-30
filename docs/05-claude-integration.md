@@ -87,7 +87,7 @@ Update by adding to the conversation, not rewriting it. Current Claude models re
 |---|---|---|
 | Text, screenshots, sketches, images | Yes | Images attach directly to the message |
 | Documents, source and project files | Yes | Stored in the project and read by Claude |
-| Clicking an object in the preview | Yes | Sent as its engine path, such as `game/wheels/rear_left` |
+| Handling the result: click, grab, push, play | Yes | Sent as the engine path, such as `game/wheels/rear_left`, with what was done and what happened |
 | Voice | Later | Local speech to text, then a normal message |
 | Audio and video files | Later | Transcript and selected frames |
 

@@ -4,7 +4,7 @@
 
 The surprise from checking this: **less needs rewriting than expected.** Blood programmers have already done much of it.
 
-**Rewrite only what Claude needs to call.** Leave out viewers, editors, interactive tools, dialogs, language bindings and features that exist to help a person work by hand. The sizes below are therefore upper limits, not amounts to port.
+**Rewrite only what an AI needs to compute and develop, and only to replace libraries that are not in Blood.** Leave out viewers, editors, interactive tools, dialogs, language bindings and features that exist to help a person work by hand. The sizes below are therefore upper limits, not amounts to port.
 
 ## Already in Blood: adopt, do not rewrite
 

@@ -23,6 +23,7 @@ This folder is the design only. No application code exists yet.
 **Claude does the work. The human asks, looks, and gives feedback.** Hemoglobin is an IDE, not an engine or a set of manual tools. This is the owner's rule and it shapes every part:
 
 - **Tools are functions for Claude**, not buttons for people. A person never has to measure, draw, drag or tune to get a result.
+- **The result should feel real.** The person can pick up, turn, push and try what is being made, as close as possible to holding the finished thing.
 - **The screen is for conversation, seeing results and giving feedback.** It has no toolbars, property editors or drawing tools.
 - **We build only what replaces the manual labor.** When rewriting a library, everything that existed to serve a human operator is left out.
 - **Authority stays human.** Stop, undo, approvals and pointing at something to discuss it are ways to direct, not labor.

@@ -25,6 +25,26 @@ Blood has a built-in hot reload system, but its host option works on Linux and m
 
 This works for any engine. Loading a rebuilt library into a running program also worked on Linux (**Verified**) and is worth testing on Windows for large projects.
 
+## The result should feel real
+
+The output panel is not a picture of the product. It is the product, running, and the person can handle it.
+
+| Product | What handling it means |
+|---|---|
+| Game | Play it. Grab the car, lift it, drop it, feel the suspension settle |
+| CAD part | Turn it, pull on it and see it bend, slide the mating part into place, cut it open |
+| App or website | Use it as its users will |
+| Simulation | Push, heat or load it and watch it respond |
+
+**Two paths from one touch:**
+
+1. **To the product, at once.** Input goes straight to the running engine, never through Claude. The goal is a response within one or two screen frames.
+2. **To Claude, as meaning.** The engine reports what was touched and what happened: "lifted the rear left wheel 12 cm, dropped it, it bounced four times". The person adds "too bouncy" and Claude knows exactly what they felt.
+
+**Handling expresses intent; Claude does the work.** If someone pulls a handle outward, the shape follows their hand as a trial. Claude then works out the proper change, checks it against strength and other goals, and builds it. Trials are marked as such and vanish unless kept. This differs from manual editing: no precision, tool or knowledge is required.
+
+What makes it feel physical: believable weight and resistance, natural sound where it helps, true scale, and no waiting. Engines therefore offer an `interact` operation, and the panel can fill the window or a second screen so nothing stands between the person and the product. Touch screens, pens and game controllers come after mouse and keyboard.
+
 ## Showing it in the workspace
 
 | Method | Good for | Condition |

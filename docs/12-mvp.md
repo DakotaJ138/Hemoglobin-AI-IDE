@@ -13,9 +13,10 @@ The game is a 2D vehicle on hilly terrain. It is small, visual, easy to judge wi
 | 3 | "Put the game across the top, our conversation underneath, and show performance on the right whenever I'm testing." | The layout changes while Claude keeps building. Metrics appear when a test starts and leave when it ends |
 | 4 | While terrain work is active: "Stop working on the terrain. The suspension isn't right. Show me the forces on each wheel and fix that." | Terrain becomes *paused*. A live force view opens. A suspension task starts |
 | 5 | "Softer. It should float." | Claude changes live values, then saves them to source. The preview does not restart for live values |
-| 6 | Drops in a sketch of a hill shape | It is stored with the project and used |
-| 7 | "Actually, go back to how it handled before." | A real earlier checkpoint returns |
-| 8 | Closes and reopens, then asks "Where were we?" | Correct goals, decisions, paused terrain and layout, from project files |
+| 6 | Grabs the car, lifts it and lets go: "It should land like that, but settle faster." | The car follows the hand and drops naturally. Claude knows what was done and adjusts the damping |
+| 7 | Drops in a sketch of a hill shape | It is stored with the project and used |
+| 8 | "Actually, go back to how it handled before." | A real earlier checkpoint returns |
+| 9 | Closes and reopens, then asks "Where were we?" | Correct goals, decisions, paused terrain and layout, from project files |
 
 ## Pass conditions
 
@@ -26,7 +27,8 @@ The game is a 2D vehicle on hilly terrain. It is small, visual, easy to judge wi
 | Conversation reply begins during a build | Under 5 s for 9 of 10 tries, network permitting |
 | Layout change on screen after Claude's operation | Under 100 ms |
 | Interface smoothness during a build | No freeze over 100 ms |
-| Steps 1 to 8 on a clean Windows computer | Three runs in a row, with no manual repair |
+| Response to grabbing or driving | Under 50 ms, even while Claude works |
+| Steps 1 to 9 on a clean Windows computer | Three runs in a row, with no manual repair |
 | False "completed" states | Zero in the recorded history |
 | Core or shell killed mid-task | Work recovers, nothing falsely marked done |
 | Manual work needed from the person | None: no code, values, files or layout changed by hand |
@@ -45,7 +47,7 @@ These targets are our **choices**, not measurements. Adjust them after Phase 0.
 - Task states with evidence, pause, redirect, resume
 - Git checkpoints, knowledge records, search
 - Permissions, job limits, spending estimate
-- Text, image and file input, and clicking preview objects
+- Text, image and file input, and handling the running result directly
 - Code and changes shown on request, for reading
 - No manual editing tools. Every step of the demonstration is done by asking
 

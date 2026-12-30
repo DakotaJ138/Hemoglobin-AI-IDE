@@ -34,6 +34,7 @@ A crash stays contained, and one engine can be replaced without touching the oth
 | `step` | Advance an exact amount | If it can |
 | `observe` | Stream values, with a rate and duration limit | Yes |
 | `scene` or `image` | Something to show | One of them |
+| `interact` | Take the person's grab, push or play input directly, and report what it meant | If it shows something |
 | `snapshot`, `restore` | Save and return to a state | If it can |
 | `invoke` | Named actions such as "add fillet" or "bake lighting" | Optional |
 | `commit` | Turn live changes into source | Optional |
