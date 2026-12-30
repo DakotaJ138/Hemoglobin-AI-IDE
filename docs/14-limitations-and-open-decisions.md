@@ -12,7 +12,7 @@
 | Hot reload host option is missing on Windows | Swap processes | **Documented** |
 | `bsqlite` lacks some SQL and shares files poorly on Windows | One process owns the database | **Documented** |
 | No microphone, speech, CAD or 3D scene package in Blood itself | Use community Blood packages or write our own | Package list searched |
-| Everything is written in Blood | Gaps are filled by us, so 3D, CAD, speech and simulation take longer than wrapping C++ libraries would | Owner's decision |
+| Everything is written in Blood | Gaps are filled by us, so 3D, advanced CAD and simulation take longer than wrapping C++ libraries would. Speech already exists in Blood | Owner's decision |
 | Community Blood projects are days or weeks old | Wrap and pin | **Documented** by their dates |
 | Claude Code's sandbox does not cover native Windows | Own layers | **Documented** |
 | Claude takes time and can be wrong | Honest progress, evidence, undo | General |
@@ -31,12 +31,13 @@ Answered on 30 December 2026.
 | 4 | May young community Blood packages be used? | Yes, after review, pinned and replaceable |
 | 5 | Open source or commercial? | Open source, under GPL-3.0 (the license file in the repository) |
 | 6 | Which language? | **Blood, for everything we write. Not negotiable.** Claude uses all of Blood's skills and documentation. See [the rule](03-technology-stack.md#the-blood-rule) |
+| 7 | What if a library exists only in another language? | **Rewrite it in Blood** in its own folder under `packages/`, for use by any future software. See [Blood libraries](15-blood-libraries.md) |
 
 **What GPL-3.0 means here.** Anyone may use, change and sell Hemoglobin, but whoever distributes a changed version must share its source under the same license. MIT, ISC and Apache-2.0 packages can be included. GPL projects become usable if their license version is compatible with GPL-3.0. Claude Code stays a separate program that we run and do not include. Projects without a license remain off limits.
 
 ### Still open for the owner
 
-**May a community Blood package contain C?** Recommendation: only where that C talks to Windows, the graphics card or sound, as in Blood's own `ui`, and each time with the owner's approval. A stricter answer is possible: the Claude adapter, credentials, glTF and `Hemaform` contain no C. It would rule out `SANG` and `bloodtype` as they stand, so 3D and voice would need new Blood code. Needed before Phase 3.
+**Which license for the libraries in `packages/`?** Recommendation: permissive wherever the original allows, while Hemoglobin itself stays GPL-3.0. Under GPL, any software built with a library would have to be GPL too when distributed. Needed before the first rewrite. See [Blood libraries](15-blood-libraries.md#licenses-decide-who-can-use-them).
 
 ## Technical questions that testing will settle
 

@@ -23,8 +23,12 @@ Run `blood check`, `blood lint` and `blood test` on what changed. Report real re
 
 ## Dependencies
 
-Look in Blood's standard library, then Blood's packages, then reviewed community Blood packages, then write it here. New packages need the owner's approval, a compatible license, and an exact pinned commit. List any code in them that is not Blood.
+Look in Blood's standard library, then Blood's packages, then reviewed community Blood packages. **If a library exists only in another language, rewrite it in Blood in its own folder under `packages/`** and integrate it from there, following `docs/15-blood-libraries.md`. Never link the original. New packages need the owner's approval, a compatible license, and an exact pinned commit. List any code in them that is not Blood.
 
 ## This repository is public
 
 No credentials, personal names, computer names or personal paths. `third_party/blood/` is a separate clone and is not committed.
+
+## Save tokens and usage
+
+The owner's permanent rule. Read only what the task needs, search before opening whole files, and load only the skill references that apply. Do not repeat finished checks or start extra agents unasked. Keep output and reports short. Never save by skipping a needed check or guessing.

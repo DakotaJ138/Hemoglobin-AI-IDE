@@ -64,6 +64,17 @@ Push-to-talk with local speech recognition, interruption by voice, sketch panel,
 Shared tools, layouts and engines with review and signing; macOS and Linux releases; collaboration.
 **Gate:** someone outside the project publishes an engine using only the documentation.
 
+## Libraries, beside the phases
+
+Rewrites follow the order in [Blood libraries](15-blood-libraries.md) and do not hold up Phases 1 to 3.
+
+| When | Library |
+|---|---|
+| Beside Phases 1 to 3 | `polygon`, as the pilot |
+| Before Phase 5 | Bring in `ears` and the microphone code |
+| Before Phase 6 | `graphics`, `sparse`, `sketch`, `solid` |
+| During Phase 6 | `elements`, and `navigation` if a game needs it |
+
 ## Order of value
 
 Phases 1 to 3 carry the original idea. If resources shrink, stop after Phase 4 with a strong 2D and app-building tool, and do not start Phase 6 half-supported.

@@ -11,7 +11,10 @@ Hemoglobin-AI-IDE/
 ├── apps/
 │   ├── core/                  Main program: starts and owns everything
 │   └── shell/                 The window
-├── pkg/
+├── packages/                  Libraries in Blood, for any program (see 15)
+│   ├── polygon/
+│   └── ...                    One folder per library
+├── modules/                   Parts of Hemoglobin itself
 │   ├── protocol/              Message types shared by all processes
 │   ├── events/                Event log
 │   ├── tasks/                 Queue, states, checkpoints
@@ -37,7 +40,7 @@ Hemoglobin-AI-IDE/
     └── blood/                 Blood source, pinned and never edited
 ```
 
-`package.blood` files sit inside each package. All source is Blood, including `tools/` and `tests/`. The only other files are data, documentation and assets.
+`package.blood` files sit inside each folder of `packages/` and `modules/`. `packages/` never depends on `modules/`, so any program can use a library without Hemoglobin. All source is Blood, including `tools/` and `tests/`. The only other files are data, documentation and assets.
 
 ## A user's project
 

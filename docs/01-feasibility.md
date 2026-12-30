@@ -14,7 +14,7 @@
 | Fast rebuild for live preview | Yes for small modules | **Verified** on Linux: 0.13 to 0.14 s after the first build of a tiny module. Larger projects are an **Assumption** |
 | Runtime-made tools, written in Blood | Yes | **Verified** in part: a small Blood module rebuilds in 0.13 to 0.14 s on Linux. Running it as a live panel is design |
 | Live 3D, game engines, physics, CAD | Yes, in stages | Not in Blood's own packages. Community Blood projects exist for each, none run here. Deep CAD and engineering simulation will take longest |
-| Voice, audio and video input | Later | No microphone or speech package in Blood itself. Community apps claim Windows dictation |
+| Voice, audio and video input | Later | Not in Blood's own packages. Community projects have speech recognition and Windows microphone code in Blood, not run here |
 | Strong sandbox on Windows | Partly | Claude Code's command sandbox does not support native Windows (**Documented**). We need our own layers |
 
 ## What could stop it

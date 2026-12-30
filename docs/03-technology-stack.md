@@ -5,7 +5,7 @@
 **Everything we write is Blood.** No C, C++, Python, JavaScript or Lua in this repository, including tests and scripts. Set by the project owner and not negotiable.
 
 1. **Use Blood's own knowledge.** Claude works with the full Blood skill, its references and examples, the `AGENTS.md` files and `blood guide`, all from the same version as the compiler. When memory and the skill disagree, the skill wins.
-2. **Look in this order:** Blood's standard library, Blood's own packages, a reviewed community Blood package, then write it ourselves in Blood.
+2. **Look in this order:** Blood's standard library, Blood's own packages, a reviewed community Blood package. If it exists only in another language, [rewrite it in Blood](15-blood-libraries.md) under `packages/`.
 3. **Call Windows directly from Blood.** Blood can declare and call system functions itself, as its own standard library does, so our Windows layer needs no C.
 4. **Check it automatically.** The build fails if a source file in another language appears. Data formats such as JSON and Markdown are fine.
 5. **Never work around a gap quietly.** Record it and bring it to the owner.
@@ -22,7 +22,6 @@ These are outside programs or parts of Blood itself, not code we write:
 | C code inside Blood's packages, including the Windows part of `ui` | Written by the Blood project | No, short of replacing their work |
 | Windows itself, including WebView2 for web pages | Part of the system | WebView2 is used only when previewing web projects |
 
-| C inside community packages, usually for graphics or sound | Written by their authors. Amounts are in the [survey](blood-ecosystem.md#how-much-of-each-is-really-blood) | Often. **The owner decides** whether to allow it; see [open decisions](14-limitations-and-open-decisions.md#still-open-for-the-owner) |
 
 **Exceptions we have made in our own code: none.** Any new entry needs the owner's decision.
 
@@ -49,11 +48,11 @@ These are outside programs or parts of Blood itself, not code we write:
 | Gap | Plan | Candidates |
 |---|---|---|
 | 3D physics | Community Blood package | `blood-physics` (Windows in its CI), `bbox3d` |
-| 3D scene rendering | Integrate an engine | `SANG` (MIT, says it runs on Windows with Direct3D 12) |
+| 3D scene rendering | `SANG` (MIT), with its C and Rust graphics layer replaced by Blood | Our `graphics` package |
 | CAD | Separate engine process | `garnet` (Apache-2.0, Linux or WSL build), `Hemaform` (GPL-3.0) |
 | Model files | Community package | `blood-gltf` (MIT) |
 | Embedded web page | WebView2, called from Blood | `Artery` (MIT) shows a Blood app hosting it. Calling it with no C is an **Assumption** |
-| Microphone and speech | After the MVP | `bloodtype` (Apache-2.0), a Blood dictation app that runs on Windows |
+| Microphone and speech | After the MVP | `ears` from `bloodtype` (Apache-2.0) and the microphone part of `Moustache` (MIT) |
 | Windows sandbox | Build in layers | See [11](11-security-and-permissions.md) |
 | Shared memory on Windows | Call the Windows functions from Blood | Blood's own shared mapping returns "not supported" there. Untested |
 
@@ -69,7 +68,7 @@ Versions, licenses and findings are in the [ecosystem survey](blood-ecosystem.md
 | Fork `Baude`, the closest existing app | Real overlap (a Blood desktop app for Claude Code), but it is a chat client and its docs say there is no Windows app. Study it; do not inherit it |
 | Anthropic's Python or TypeScript SDK | Breaks the Blood rule. If the Blood port disappoints, we write our own adapter in Blood |
 | Lua for tool scripts | Blood's Lua package is sandboxed and worked in a test, but it would make Claude switch languages |
-| C or C++ libraries such as Jolt, Open CASCADE and whisper.cpp | Break the Blood rule. Useful as references for how to solve a problem |
+| C or C++ libraries such as Jolt, Open CASCADE and whisper.cpp | Break the Blood rule. We rewrite what we need, or use them to check our results |
 | Compile every workspace change as Blood code | Slower and riskier than changing data |
 
 ## Rules for outside packages
@@ -77,5 +76,5 @@ Versions, licenses and findings are in the [ecosystem survey](blood-ecosystem.md
 1. Pin an exact commit in `package.lock`.
 2. Check the license and read the code before use.
 3. Wrap it behind a Hemoglobin interface.
-4. Prefer packages that are Blood throughout. Note any C they contain.
+4. Accept only packages whose library code is Blood. Rewrite any part that is not. Test and benchmark helpers do not matter, because we do not ship them.
 5. Record the choice in the project's decisions.

@@ -18,21 +18,16 @@ Three community "awesome-blood" lists together hold thousands of entries, though
 
 ### How much of each is really Blood?
 
-Lines counted in each repository's source files, including tests, build tools and copied code. "Mostly" does not say whether the rest is needed at run time.
+Corrected after opening the files. An earlier version counted all C in each repository and overstated it: much was benchmarks, viewers, or a copy of Blood's own `ui`.
 
-| Project | Blood | Other code |
-|---|---|---|
-| blood-credentials | 1,604 | None |
-| blood-gltf | 1,464 | None |
-| Hemaform | 143,956 | 54 JavaScript, 481 shell. No C |
-| claude-agents-sdk-blood | 20,038 | Small Python and shell scripts. No C |
-| blood-physics | 20,102 | 574 C, 756 Python |
-| garnet | 84,573 | 783 C and headers; 17,822 Python; 1,608 JavaScript |
-| bbox3d | 51,845 | 11,704 C and headers |
-| SANG | 306,821 | 55,940 C and headers; 18,881 Objective-C |
-| bloodtype | 81,822 | 37,360 C and headers; 24,801 Objective-C |
-
-The first five fit the [Blood rule](03-technology-stack.md#the-blood-rule) best. For the others, find out what the C does before adopting them.
+| Project | Non-Blood code the library itself needs |
+|---|---|
+| blood-physics, garnet, blood-gltf, blood-credentials, claude-agents-sdk-blood, Hemaform | None found |
+| bloodtype | None in its speech engine `ears`. C for microphone and system access, a few hundred lines per system |
+| Moustache | Microphone in Blood. Speech engine is C++ (sherpa-onnx and LiteRT-LM) |
+| SANG | C for graphics (900 lines, over the Rust library wgpu-native), sound, gamepads and Ogg Vorbis |
+| bitey, Bloody Voxel Engine | SDL3 (C); bitey also wgpu-native |
+| bbox3d | Not checked. 11,704 lines of C and headers in the repository |
 
 ## Best to learn from
 
@@ -41,7 +36,10 @@ The first five fit the [Blood rule](03-technology-stack.md#the-blood-rule) best.
 | [Artery (VICTOREB13)](https://github.com/VICTOREB13/Artery) | A Windows app with Blood's UI around Chromium or WebView2. The strongest hint that Windows UI can work, on Blood 0.0.23 | MIT |
 | [Baude](https://github.com/nassir90/Baude) | The closest product: a Blood desktop app for Claude Code with a separate host process. Its docs say there is no Windows app | MIT |
 | [bloodline](https://github.com/xyzleonn/bloodline) | Desktop workspace for several coding agents, on Linux | MIT |
-| [bloodtype](https://github.com/leyscore/bloodtype) | Offline dictation on Windows, Mac and Linux | Apache-2.0 |
+| [bloodtype](https://github.com/leyscore/bloodtype) | Offline dictation on Windows, Mac and Linux. Its speech engine is Blood and is a reuse candidate | Apache-2.0 |
+| [Moustache](https://github.com/chillyhtpt/moustache) | Windows dictation. Its microphone code is Blood | MIT |
+| [Witness](https://github.com/chris9154/witness) | Speech from text, in Blood | MIT |
+| [blood-meshoptimizer](https://github.com/lassenordahl/blood-meshoptimizer) | Mesh simplification | MIT |
 | [purgatory](https://github.com/ueberBrot/purgatory) | Agents working in an isolated project copy | ISC |
 | [bitey](https://github.com/tinrab/bitey) | Data-driven game engine | MIT |
 | [Blood Engine](https://github.com/asde2/blood) | Game engine with an editor, Windows builds | MIT |
@@ -52,11 +50,11 @@ The first five fit the [Blood rule](03-technology-stack.md#the-blood-rule) best.
 |---|---|
 | [Hemaform](https://github.com/tryingtoaec/hemaform) (CAD) and [Fleam editor](https://github.com/anartz/Blood-Ide) | Not off limits: both are GPL-3.0, the same license as Hemoglobin. Pin and review them like any other package |
 | [en0ma/Blood](https://github.com/en0ma/Blood) (3D engine controlled from outside) | Its license grants no right to use or copy |
-| [BloodMesh](https://github.com/yadieldanger/bloodmesh) and [Blood-Sim](https://github.com/ajeet-krish/blood-sim) | No license file found, so no permission to reuse |
+| [BloodMesh](https://github.com/yadieldanger/bloodmesh) and [Blood-Sim](https://github.com/ajeet-krish/blood-sim) | No license file found, so no permission to reuse. The same goes for [Catory](https://github.com/alaborderie/catory) and [Gibiane Blood](https://github.com/alaborderie/gibiane-blood) (finite elements) and [Farad](https://github.com/OneNoted/blood-farad) (circuits) |
 
 ## Outside Blood, for reference only
 
-The [Blood rule](03-technology-stack.md#the-blood-rule) excludes these. They remain useful for comparing results and learning methods.
+The [Blood rule](03-technology-stack.md#the-blood-rule) excludes these. They remain useful for comparing results, and as originals for [rewrites](15-blood-libraries.md).
 
 | Project | Latest tag seen | License |
 |---|---|---|

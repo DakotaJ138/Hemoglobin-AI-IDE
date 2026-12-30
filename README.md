@@ -20,7 +20,7 @@ This folder is the design only. No application code exists yet.
 
 ## The language rule
 
-**Hemoglobin is written in Blood.** This is fixed by the project owner. It covers the application, engines, tools, tests and build scripts. Blood is also the default language for what Claude builds with it, so the environment and its products share one language, one skill set and one body of knowledge. The [stack document](docs/03-technology-stack.md#the-blood-rule) says how this is enforced and lists every outside program we still rely on.
+**Hemoglobin is written in Blood.** This is fixed by the project owner. It covers the application, engines, tools, tests and build scripts. Libraries that exist only in other languages are [rewritten in Blood](docs/15-blood-libraries.md). Blood is also the default language for what Claude builds with it, so the environment and its products share one language, one skill set and one body of knowledge. The [stack document](docs/03-technology-stack.md#the-blood-rule) says how this is enforced and lists every outside program we still rely on.
 
 ## Documents
 
@@ -40,6 +40,7 @@ This folder is the design only. No application code exists yet.
 | 12 | [MVP](docs/12-mvp.md) | What is the first version, and how do we know it works? |
 | 13 | [Roadmap](docs/13-roadmap.md) | In what order, and what must be true to move on? |
 | 14 | [Limits and open decisions](docs/14-limitations-and-open-decisions.md) | What is unsolved or needs a choice? |
+| 15 | [Blood libraries](docs/15-blood-libraries.md) | Which libraries exist in Blood, which do we rewrite, and in what order? |
 | A | [Evidence](docs/evidence.md) | What was tested, read or assumed? |
 | B | [Blood ecosystem survey](docs/blood-ecosystem.md) | Which existing Blood projects can we reuse? |
 

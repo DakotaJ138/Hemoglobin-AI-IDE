@@ -69,13 +69,13 @@ Engines get no more access than their manifest states, and the user approves it 
 | 3D games | `SANG` (MIT) | Blood Engine by asde2 (MIT) | Scenes are text files that a command can check and render without a window, which suits Claude |
 | CAD | `garnet` (Apache-2.0) | `Hemaform` (GPL-3.0) | Feature history and STEP export. Builds on Linux or WSL, so Windows needs work |
 | 3D assets | `blood-gltf` (MIT) | | |
-| Engineering simulation | To be written | | No mature Blood solver found. The hardest field. Results need units and a stated error, and must not be presented as certified |
+| Engineering simulation | Our `sparse` and `elements` libraries | | Blood projects for this exist, but those we checked have no license. The hardest field. Results need units and a stated error, and must not be presented as certified |
 | Web | Blood's `http` and web UI target | | Pages are shown by the system browser or WebView2 |
 | Desktop software | Blood `ui` test and screenshot tools | | |
 | Scientific plots | Native panels | | |
 | Automation | Task runner | | Real devices always need approval |
 
-Mature C++ engines are deeper than these today, especially in CAD and simulation. Choosing Blood means those fields arrive later, and in return Claude can work on every layer.
+Mature C++ engines are deeper than these today, especially in CAD and simulation. We close the gap library by library, in the order given in [Blood libraries](15-blood-libraries.md). In return, Claude can work on every layer.
 
 Hemoglobin's modeling panels for robotics, CAD or terrain are **tools** ([06](06-dynamic-interface.md#making-new-tools)) that speak to an engine. The engine holds the truth; the panel only displays it.
 

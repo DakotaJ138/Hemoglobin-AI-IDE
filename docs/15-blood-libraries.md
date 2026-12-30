@@ -1,0 +1,97 @@
+# 15. Blood libraries
+
+**The owner's rule:** when a library we need exists only in another language, we rewrite it in Blood, in its own folder under `packages/`, and integrate it from there. Every program made with Hemoglobin can then use it. CAD, engineering simulation, voice and everything after them must not depend on outside languages.
+
+The surprise from checking this: **less needs rewriting than expected.** Blood programmers have already done much of it.
+
+## Already in Blood: adopt, do not rewrite
+
+| Need | Library | License | Outside code in the library itself |
+|---|---|---|---|
+| Physics, 2D and 3D | `blood-physics` | MIT | None. Its C is only for benchmarks |
+| CAD solids and STEP export | `garnet` | Apache-2.0 | None. Its C is in a separate viewer tool |
+| Building design and CAD | `Hemaform` | GPL-3.0 | None found |
+| 3D model files | `blood-gltf` | MIT | None |
+| Mesh simplification | `blood-meshoptimizer` | MIT | None in the library. Some in its test tools |
+| Speech to text | `ears`, inside `bloodtype` | Apache-2.0 | None in the engine. Its microphone code is C, about 170 lines per system |
+| Microphone on Windows | `platform` part of `Moustache` | MIT | None. It calls Windows from Blood |
+| Text to speech | `Witness` | MIT | One small startup file in assembly |
+| Claude connection | `claude-agents-sdk-blood` | MIT | None |
+| Stored secrets | `blood-credentials` | MIT | None |
+
+These claims come from reading build files and source, not from running them. Each still needs a review and tests on Windows before use. Moustache's own speech engine is **not** Blood: it uses two C++ libraries, so we would take only its microphone part.
+
+Adopted libraries are pinned dependencies listed in [`packages/README.md`](../packages/README.md). If one is abandoned or needs changes, we copy it into `packages/` with its license.
+
+## To rewrite, in recommended order
+
+Sizes are non-blank lines, including comments, in the original's library source.
+
+| # | Folder | Original | Size | License | Why at this point |
+|---|---|---|---|---|---|
+| 1 | `packages/polygon` | Clipper2: combine, cut and offset 2D shapes | 8,700 | Boost 1.0 | **Pilot.** Small, exact, easy to compare. Used by sketches, CAD, 2D games and 3D printing |
+| 2 | `packages/graphics` | Replace the C and Rust graphics layer that `SANG` uses (wgpu-native) with direct Direct3D 12 calls | Written new. SANG's C part is 900 lines; wgpu itself is far larger and was not measured | SANG is MIT | Opens 3D games, CAD views and simulation views |
+| 3 | `packages/sparse` | Large equation systems. AMD for ordering, solver written from published methods | AMD 3,700; CSparse, for comparison, 2,400 | AMD is BSD; CSparse is LGPL-2.1+ | Foundation for sketches and all engineering simulation |
+| 4 | `packages/sketch` | Parametric 2D sketch constraints, written from published methods and compared with SolveSpace | SolveSpace's solver is about 4,400 | SolveSpace is GPL-3.0 | "Make these lines parallel and 40 mm apart" |
+| 5 | `packages/solid` | Manifold: dependable cutting and joining of 3D meshes | 30,800 | Apache-2.0 | Level editing, 3D printing, and a second method beside `garnet` |
+| 6 | `packages/elements` | Finite elements: stress, heat, vibration. A focused subset guided by MFEM | MFEM's element, mesh and algebra parts are 363,000 | BSD | First real engineering simulation. A subset only |
+| 7 | `packages/navigation` | Recast and Detour: characters finding their way | 23,800 | zlib | When a game needs it |
+
+**Later, only when a project needs them:** fluid simulation, more CAD exchange formats, electronics, robotics.
+
+### What we should not rewrite whole
+
+- **Open CASCADE**, the big CAD library, has about 2.5 million lines. Extend `garnet` feature by feature instead, using Open CASCADE to check results.
+- **whisper.cpp** is about 119,000 lines with its processor support. Blood's `ears` already covers that need.
+- **CalculiX** is about 323,000 lines under GPL. Use it to compare results.
+
+## How each rewrite is done
+
+1. **Check first** that no good Blood version exists. New ones appear almost daily.
+2. **Agree scope** with the owner: which parts, and the license.
+3. **Record the original:** version, commit, license and authors, in `ORIGIN.md`.
+4. **Port the tests first,** then the code, one part at a time. Write natural Blood, not C++ with Blood spelling.
+5. **Compare results** with the original on the same inputs. The original runs only on a developer's machine and is never shipped or needed to build. Its recorded answers are saved as data, so ordinary tests need Blood alone.
+6. **Compile and test** on Windows and Linux, in fast and debug builds.
+7. **Measure speed** against the original and publish the numbers, good or bad.
+8. **Integrate** through the engine protocol, with a short guide so Claude knows how to use it.
+
+```text
+packages/polygon/
+├── package.blood
+├── README.md        What it does, with examples
+├── GUIDE.md         Written for Claude: when and how to use it
+├── ORIGIN.md        Where it came from, version, authors
+├── LICENSE
+├── PARITY.md        Which features match the original, and which do not yet
+├── src/
+└── tests/
+    └── expected/    Recorded answers from the original
+```
+
+A library is **ready** only when its tests pass on both systems and `PARITY.md` is honest about what is missing. Numerical libraries also state their error. Simulation results are never described as certified.
+
+## Using them in other software
+
+Each folder is a complete Blood package with its own version. Any project can add one by repository and folder:
+
+```sh
+blood pkg add github:DakotaJ138/Hemoglobin-AI-IDE@<tag> --path packages/polygon
+```
+
+Hemoglobin lists them automatically in every new project, so Claude looks there before writing something from scratch.
+
+## Licenses decide who can use them
+
+A rewrite made by following the original source is normally a derived work, so the original license and author credits stay with it.
+
+This matters because the goal is libraries for *any* future software. **Anything built with a GPL library must itself be released under the GPL when it is distributed.** So the order above prefers originals with permissive licenses, and writes `sketch` and the solver in `sparse` from published methods, without copying GPL or LGPL code.
+
+**Recommendation:** Hemoglobin stays GPL-3.0, while each library in `packages/` uses a permissive license wherever its original allows. This is the owner's choice. It is not legal advice.
+
+## Honest expectations
+
+- Rewriting code is the quicker half. Proving it correct is the slower half, above all in geometry and simulation, where wrong answers can look right.
+- Libraries that others have refined for twenty years will not be matched at once. Each port starts with a useful subset.
+- Blood changes quickly, so every library also needs upkeep at each Blood upgrade. That is a reason to grow the list slowly.
+- None of these is needed for the MVP. Library 1 can be done beside it to prove the method.

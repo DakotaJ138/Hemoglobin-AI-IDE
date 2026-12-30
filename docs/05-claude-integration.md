@@ -99,6 +99,8 @@ Claude may suggest a skill. Installing one shows its source, files, and any scri
 
 ## Cost control
 
+Using as few tokens as possible is a permanent rule of the owner, for building Hemoglobin and for how it runs. The conversation session stays small, knowledge is looked up instead of preloaded, unchanged context is cached, checks run without Claude where possible, and a second session runs only when there is work for it.
+
 - Each task has a budget. Claude Code offers a maximum spend per session.
 - The interface shows spending per task and per day, labelled an **estimate**, because Claude Code's own figure is a client-side estimate. For subscription sign-in, show usage and not a bill.
 - For API-key use, Opus 5.6 lists at $4 per million input tokens and $20 per million output, and needs 30-day data retention. Check current prices at release.
