@@ -18,6 +18,20 @@ This folder is the design only. No application code exists yet.
 4. **Previews and engines run in their own processes** and speak one protocol, so Claude can read and change live objects, not only source code. ([08](docs/08-live-preview.md), [10](docs/10-engine-framework.md))
 5. **Status comes from evidence.** A task is "completed" only when a recorded check passed. ([07](docs/07-async-conversation-and-execution.md#task-states))
 
+## Try it
+
+The first part works: a window where you talk to Claude and reshape the workspace by asking. You need [Blood](https://github.com/anomalyco/blood) 0.0.26 and Claude Code, signed in once with the `claude` command. In this folder, on Windows:
+
+```
+blood build core.main -o target/app/hemoglobin.exe
+blood build shell.main -o target/app/hemoglobin-shell.exe
+target\app\hemoglobin.exe C:\path\to\your\project
+```
+
+On Linux, leave out `.exe`. Escape stops Claude, Ctrl+Shift+Z undoes the last layout change. Claude can't build or run software here yet; that is the [next phase](docs/13-roadmap.md).
+
+Checks: `blood test`, then build `crash.main`, and `journey.main` as `hemoglobin-shell` beside `hemoglobin` and `standin` (from `standin.main`), and run them. No account is used.
+
 ## AI-first, not human-first
 
 **Claude does the work. The human asks, looks, and gives feedback.** Hemoglobin is an IDE, not an engine or a set of manual tools. This is the owner's rule and it shapes every part:

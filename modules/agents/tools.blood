@@ -1,0 +1,85 @@
+/// The functions Claude operates Hemoglobin with, and the small part of MCP that serves them.
+namespace agents
+
+/// What a message to the tool server asks for.
+pub enum ToolStep {
+    Reply(std.json.Value)
+    Call { id: std.json.Value, name: str, arguments: std.json.Value }
+}
+
+priv const NO_INPUT: str = r#"{"type":"object","properties":{}}"#
+priv const NAME_INPUT: str = r#"{"type":"object","properties":{"name":{"type":"string","description":"Letters, digits, spaces and dashes."}},"required":["name"]}"#
+
+priv const APPLY_INPUT: str = r##"{"type":"object","required":["base","why","ops"],"properties":{
+"base":{"type":"integer","description":"The version this change was written against."},
+"why":{"type":"string","description":"A few words the person sees, such as 'Notes on the left'."},
+"ops":{"type":"array","items":{"type":"object","required":["op"],"properties":{
+"op":{"enum":["add","remove","move","set","look"]},
+"id":{"type":"string","description":"The panel to remove, move or set."},
+"to":{"type":"string","description":"add, move: the row or col to put it in."},
+"index":{"type":"integer","description":"add, move: position in that group. Last if left out."},
+"panel":{"type":"object","description":"add: {id, kind, title, text, part, points, children}. A row or col may bring its children."},
+"title":{"type":"string"},"text":{"type":"string"},"hidden":{"type":"boolean"},
+"kind":{"type":"string","description":"set: turn a row into a col or back."},
+"part":{"type":"integer","description":"set: share of the space beside its siblings, 1 to 100."},
+"points":{"type":"integer","description":"set: fixed size instead, 80 to 4000."},
+"look":{"type":"object","description":"look: replaces all of {accent, background, surface, text, font_size, gap}. Colors are #rrggbb."}
+}}}}}"##
+
+priv fn tool_list() -> Vec<(str, str, str)> {
+    let kinds: Vec<str> = []
+    for (name, about) in workspace.content_kinds() { kinds.push("$name: $about") }
+    [
+        ("workspace_get", "The window as a document: its version, panels and look.", NO_INPUT),
+        ("workspace_apply", "Change the window. All ops apply, or none do and you are told why. Kinds: row, col (groups); ${std.text.join(kinds, " ")}", APPLY_INPUT),
+        ("workspace_undo", "Go back one change.", NO_INPUT),
+        ("layout_save", "Save the current layout under a name.", NAME_INPUT),
+        ("layout_load", "Put a saved layout on screen.", NAME_INPUT),
+        ("layout_list", "Names of the saved layouts.", NO_INPUT),
+    ]
+}
+
+priv fn rpc(id: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    json_of([("jsonrpc", json_str("2.0")), ("id", id.clone()), (key.clone(), value.clone())])
+}
+
+pub fn tool_result(id: std.json.Value, text: str, failed: bool) -> std.json.Value {
+    let blocks: Vec<std.json.Value> = [json_of([("type", json_str("text")), ("text", json_str(text))])]
+    rpc(id, "result", json_of([("content", .List { items: blocks.items }), ("isError", .Bool { value: failed })]))
+}
+
+pub fn tool_step(message: std.json.Value) -> ToolStep {
+    let .Some(id) = message.get_view("id") else {
+        // A notification has no answer, but the request around it wants one.
+        return .Reply(json_of([("jsonrpc", json_str("2.0")), ("result", json_of([]))]))
+    }
+    let params = if message.get_view("params") is .Some(p) { p.to_owned() } else { json_of([]) }
+    match text_of(message, "method") {
+        "initialize" => {
+            let version = text_of(params, "protocolVersion")
+            .Reply(rpc(id, "result", json_of([
+                ("protocolVersion", json_str(if version.is_empty() { "2025-06-18" } else { version })),
+                ("capabilities", json_of([("tools", json_of([]))])),
+                ("serverInfo", json_of([("name", json_str(TOOL_SERVER)), ("version", json_str("0.1.0"))])),
+            ])))
+        },
+        "ping" => .Reply(rpc(id, "result", json_of([]))),
+        "tools/list" => {
+            let items: Vec<std.json.Value> = []
+            for (name, about, input) in tool_list() {
+                let schema = std.json.Value.parse(input) catch { std.json.Bad { .. } => json_of([]) }
+                items.push(json_of([("name", json_str(name)), ("description", json_str(about)), ("inputSchema", schema)]))
+            }
+            .Reply(rpc(id, "result", json_of([("tools", .List { items: items.items })])))
+        },
+        "tools/call" => .Call {
+            id: id.to_owned(), name: text_of(params, "name"),
+            arguments: if params.get_view("arguments") is .Some(a) { a.to_owned() } else { json_of([]) },
+        },
+        _ => .Reply(rpc(id, "error", json_of([("code", std.json.Value.from_i64(-32601)), ("message", json_str("Method not found"))]))),
+    }
+}
+
+pub fn text_of(v: std.json.Value, key: str) -> str {
+    if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" }
+}

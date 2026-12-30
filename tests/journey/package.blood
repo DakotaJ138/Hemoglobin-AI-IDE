@@ -1,0 +1,9 @@
+Package {
+    name: "journey"
+    version: "0.1.0"
+    entry: "journey.main"
+    deps: [
+        Dep { name: "workspace", source: .Path { path: "../../modules/workspace" } }
+        Dep { name: "protocol", source: .Path { path: "../../modules/protocol" } }
+    ]
+}

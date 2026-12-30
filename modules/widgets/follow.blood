@@ -1,0 +1,21 @@
+/// Keeping the newest words of the conversation in view, unless the person scrolled up to read.
+namespace widgets
+
+/// How far the conversation can scroll, or nothing when it all fits.
+fn range(s: State, scene: ui.Scene<Msg>) -> Option<f32> {
+    let .Some(span) = scene.scroll_range_of(s.log_id()) else { return .None }
+    .Some(span.most)
+}
+
+/// Whether the end is in view, give or take a line.
+pub fn at_end(s: State, scene: ui.Scene<Msg>) -> bool {
+    match range(s, scene) { .Some(most) => scene.scroll_of(s.log_id()) >= most - 40.0, .None => true }
+}
+
+/// Scrolls to the end. True when something moved.
+pub fn to_end(s: State, mut scene: ui.Scene<Msg>) -> bool {
+    let .Some(most) = range(s, scene) else { return false }
+    let moved = scene.eph.scroll_by(s.log_id(), most + 1.0, most, scene.now_ns)
+    if moved { scene.invalidate() }
+    moved
+}

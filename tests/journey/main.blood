@@ -1,0 +1,143 @@
+/// The whole first journey without a screen or an account: real Core, real Claude Code, the
+/// stand-in API, and this program playing the window.
+///
+/// Build it as `hemoglobin-shell` beside `hemoglobin` and `standin`, then run it. Core starts it
+/// again as the window.
+namespace journey
+
+struct Wrong { what: str }
+
+/// The window's side of the pipe.
+struct Pipe {
+    lines: protocol.Lines
+    waiting: Vec<str>
+    screen: protocol.Screen
+    partials: u64
+    /// Where to note what is being waited for, so a hang can be explained.
+    journal: str
+}
+
+fn Pipe.tell(_p: Pipe, m: protocol.ToCore) needs { std.sys.Stdio } { std.sys.Stdio.write_out(protocol.line_of(m)) ?? () }
+
+/// Takes messages until `done` holds.
+fn Pipe.until(mut p: Pipe, what: str, done: |Pipe, protocol.ToShell| -> bool) needs { std.sys.Stdio, std.sys.Fs } fails { Wrong } {
+    std.sys.write_text("${p.journal}.step", what) ?? ()
+    loop {
+        while p.waiting.is_empty() {
+            let buf = std.bytes.Bytes.new()
+            let n = std.sys.Stdio.read_in(mut buf) ?? 0
+            if n == 0 { fail Wrong { what: "Core went away before: $what" } }
+            p.waiting = p.lines.feed(buf.view_of())
+        }
+        let text = p.waiting.remove(0) ?? ""
+        let m = std.json.decode<protocol.ToShell>(text) catch { _ => fail Wrong { what: "unreadable: $text" } }
+        p.screen.take(m)
+        if m is .Partial(_) { p.partials += 1 }
+        if done(p, m) { return }
+    }
+}
+
+fn need(ok: bool, what: str) fails { Wrong } { if !ok { fail Wrong { what: what.clone() } } }
+
+fn idle(m: protocol.ToShell) -> bool { m is .Busy(on) && !on }
+
+fn last_text(s: protocol.Screen) -> str { if s.messages.is_empty() { "" } else { "${s.messages[s.messages.len() - 1].text.trim()}" } }
+
+/// One life of the window. Returns the line for the journal.
+fn act(life: u64, journal: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Wrong } {
+    let p = Pipe { lines: protocol.Lines.new(), waiting: [], screen: protocol.Screen { doc: workspace.Document.starting() }, partials: 0, journal: journal.clone() }
+    p.tell(.Ready)
+    p.until("everything on screen") { _, m => m is .All(_) }?
+    if life == 1 {
+        need(p.screen.messages.is_empty(), "a new project starts empty")?
+        p.tell(.Say("Put my notes on the left"))
+        p.until("Claude's change") { _, m => m is .Layout { .. } }?
+        need(p.screen.doc.root.children[0].id == "notes" && p.screen.can_undo, "notes are on the left")?
+        p.until("the end of the turn") { _, m => idle(m) }?
+        need(last_text(p.screen) == "The notes are on the left now.", "Claude says so, not '${last_text(p.screen)}'")?
+        p.tell(.Draft("half a sent"))
+        std.tasks.sleep(std.time.millis(3500)) ?? ()
+        return "life 1 ok, now it dies"
+    }
+    if life == 2 {
+        need(p.screen.doc.root.children[0].id == "notes" && p.screen.draft == "half a sent" && p.screen.messages.len() == 2, "the window returns unchanged")?
+        p.tell(.Say("Please remove the conversation"))
+        p.until("a refused change") { _, m => m is .TaskEnded { failed } && failed }?
+        p.until("the end of the refused turn") { _, m => idle(m) }?
+        need(last_text(p.screen) == "That is not allowed.", "Claude reads the reason")?
+        p.tell(.Say("Now count slowly"))
+        p.partials = 0
+        p.until("slow words") { p, _ => p.partials >= 5 }?
+        let pressed = std.sys.Clock.now()
+        p.tell(.Stop)
+        p.until("a stop") { _, m => idle(m) }?
+        let ms = (std.sys.Clock.now() - pressed) / 1_000_000
+        need(last_text(p.screen) == "Stopped.", "the stop is said, not '${last_text(p.screen)}'")?
+        p.tell(.Say("Hello again"))
+        p.until("a reply after the stop") { _, m => idle(m) }?
+        need(last_text(p.screen).starts_with("Hello."), "the conversation goes on after a stop")?
+        p.tell(.Undo)
+        p.until("undo") { _, m => m is .Layout { .. } }?
+        need(p.screen.doc.root.children.len() == 2, "undo removes the notes")?
+        p.tell(.Closed)
+        return "life 2 ok, stopped in $ms ms"
+    }
+    need(p.screen.doc.root.children.len() == 2 && p.screen.messages.len() > 6, "a restart brings back the layout and the conversation")?
+    p.tell(.Say("Hello"))
+    p.until("a reply after the restart") { _, m => idle(m) }?
+    need(last_text(p.screen).starts_with("Hello."), "the same conversation continues, not '${last_text(p.screen)}'")?
+    p.tell(.Closed)
+    "life 3 ok"
+}
+
+fn play_window(journal: str) -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
+    let before = std.sys.Fs.read_text(journal) ?? ""
+    let (line, status): (str, u8) = try { (act(before.lines().len() + 1, journal)?, 0) } catch { w => ("WRONG: ${w.what}", 1) }
+    std.sys.write_text(journal, "$before$line\n") ?? ()
+    // Dying without a word is part of the test.
+    status
+}
+
+fn drive(here: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("journey")?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let end = if std.os.target() is .Windows { ".exe" } else { "" }
+    let program = std.path.join(here, "hemoglobin$end")
+    let standin = std.path.join(here, "standin$end")
+    let project = dir.join("project")?
+    let journal = dir.join("journal.txt")?
+    std.sys.Fs.make_dir_all(project)?
+    let api = std.sys.spawn_io(std.sys.command(standin), std.sys.SpawnOptions.piped())?
+    defer std.sys.IoChild.abort(move api)
+    let said = std.bytes.Bytes.new()
+    let _ = api.read_stdout_some(mut said)?
+    let port = "${(said.to_str() catch { std.Malformed { .. } => "" }).trim()}"
+    let env: Vec<str> = [
+        "ANTHROPIC_BASE_URL=http://127.0.0.1:$port", "ANTHROPIC_API_KEY=sk-ant-not-a-key", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+        "CLAUDE_CONFIG_DIR=${dir.join("claude")?}", "HOME=${dir.path()}", "JOURNEY_JOURNAL=$journal",
+    ]
+    for name in ["PATH", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "COMSPEC", "PATHEXT"] {
+        if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
+    }
+    for _ in 0..2u64 {
+        let cmd = std.sys.command(program)
+        cmd.args = [project.clone()]
+        cmd.env = .Some(env.clone())
+        cmd.timeout_ns = 20_000_000_000
+        let out = std.sys.Process.run(cmd) catch {
+            std.sys.IoError { .. } => { std.sys.Stdio.write_out("Core got stuck waiting for: ${std.sys.Fs.read_text("$journal.step") ?? ""}\n")?; break },
+            std.sys.Nonzero { .. } => { std.sys.Stdio.write_out("Core failed\n")?; break },
+        }
+        let _ = out
+    }
+    let text = std.sys.Fs.read_text(journal) ?? ""
+    std.sys.Stdio.write_out(text)?
+    !text.contains("WRONG") && text.contains("life 3 ok")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        if std.sys.Env.var("JOURNEY_JOURNAL") is .Some(journal) { return play_window(journal) }
+        try { if drive(std.path.parent(std.sys.Process.self_path()?) ?? ".")? { 0 } else { 1 } } catch { e => { std.sys.Stdio.eprintln("$e"); 1 } }
+    }
+}

@@ -1,0 +1,46 @@
+namespace workspace.workspace_tests
+
+fn batch(base: u64, ops: str) -> workspace.Batch fails { std.json.Bad } {
+    std.json.decode<workspace.Batch>("{\"base\":$base,\"why\":\"test\",\"ops\":$ops}")?
+}
+
+fn refusal(doc: workspace.Document, b: workspace.Batch) -> str {
+    try { let _ = doc.apply(b)?; "accepted" } catch { e => e.reason }
+}
+
+test "a batch reshapes the workspace and undo brings it back" {
+    let d = workspace.Desk.new(workspace.Document.starting())
+    let before = d.now.clone()
+    let b = batch(1, r#"[{"op":"add","to":"root","index":0,"panel":{"id":"notes","kind":"text","text":"hi"}},
+        {"op":"set","id":"root","kind":"col"},{"op":"move","id":"tasks","to":"root","index":0},{"op":"set","id":"talk","points":300}]"#)?
+    d.apply(b)?
+    assert d.now.version == 2
+    assert d.now.root.kind == "col"
+    assert d.now.root.children[0].id == "tasks"
+    assert d.now.root.children[1].id == "notes"
+    assert d.undo()
+    assert d.now.root == before.root
+    assert d.now.version == 3
+    assert !d.undo()
+}
+
+test "a bad batch changes nothing and says why" {
+    let doc = workspace.Document.starting()
+    let cases: Vec<(str, str)> = [
+        (r#"[{"op":"remove","id":"talk"}]"#, "exactly one conversation"),
+        (r#"[{"op":"set","id":"talk","hidden":true}]"#, "can't be hidden"),
+        (r#"[{"op":"move","id":"talk","to":"tasks"}]"#, "can't hold panels"),
+        (r#"[{"op":"set","id":"ghost","title":"x"}]"#, "No panel is called 'ghost'"),
+        (r#"[{"op":"add","panel":{"id":"tasks","kind":"text"}}]"#, "Two panels"),
+        (r#"[{"op":"add","panel":{"id":"x","kind":"slider"}}]"#, "not a panel kind"),
+        (r##"[{"op":"look","look":{"text":"#111214"}}]"##, "too close"),
+        (r#"[{"op":"remove","id":"tasks"},{"op":"spin"}]"#, "Unknown op"),
+    ]
+    for (ops, expected) in cases { assert refusal(doc, batch(1, ops)?).contains(expected) }
+    assert refusal(doc, batch(9, r#"[{"op":"remove","id":"tasks"}]"#)?).contains("at version 1")
+}
+
+test "a layout survives being written and read" {
+    let doc = workspace.Document.starting()
+    assert std.json.decode<workspace.Document>(std.json.encode(doc))? == doc
+}

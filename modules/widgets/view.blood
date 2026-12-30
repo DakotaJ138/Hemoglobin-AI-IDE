@@ -1,0 +1,151 @@
+/// Draws whatever the workspace document says.
+namespace widgets
+
+pub enum Msg {
+    /// A line from Core.
+    Heard(str)
+    Typed(ui.FieldChange)
+    Send
+    Stop
+    Undo
+    /// Typing paused, so a layout that was waiting may appear.
+    Settle
+}
+
+struct Paint {
+    accent: ui.Color
+    surface: ui.Color
+    text: ui.Color
+    muted: ui.Color
+    size: f32
+    gap: f32
+}
+
+fn color(text: str) -> ui.Color {
+    let (r, g, b) = workspace.parse_color(text) ?? (128, 128, 128)
+    ui.Color.srgb(r, g, b, 1.0)
+}
+
+fn Paint.of(look: workspace.Look) -> Paint {
+    let text = color(look.text)
+    let surface = color(look.surface)
+    Paint { accent: color(look.accent), surface, text, muted: surface.over_srgb(text, 0.65), size: look.font_size.to_f32(), gap: look.gap.to_f32() }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let look = s.screen.doc.look
+    let paint = Paint.of(look)
+    let w = v.width()
+    let h = v.height()
+    let back = v.style(ui.Style { bg: .Some(color(look.background)), pad: ui.Insets.all(paint.gap) })
+    v.col("window", ui.Box { w: .Fixed(w), h: .Fixed(h), style: back }) { mut v =>
+        panel(s, s.screen.doc.root, paint, w - 2.0 * paint.gap, h - 2.0 * paint.gap, mut v)
+        v.key(.Escape, ui.Mods {}, .Stop)
+        v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Undo)
+    }
+}
+
+/// The space each visible child gets along its group.
+pub fn sizes(children: Vec<workspace.Panel>, space: f32, gap: f32) -> Vec<f32> {
+    let fixed: f32 = 0.0
+    let parts: u32 = 0
+    let shown: u64 = 0
+    for c in children {
+        if c.hidden { continue }
+        shown += 1
+        if c.points > 0 { fixed += c.points.to_f32() } else { parts += c.part }
+    }
+    let room = std.f32.max(0.0, space - gap * (if shown > 0 { shown - 1 } else { 0 }).to_f32())
+    // Fixed panels give way when the window is too small, so a share is never squeezed to nothing.
+    let limit = if parts > 0 { room * 0.7 } else { room }
+    let scale = if fixed > limit { limit / fixed } else { 1.0 }
+    let left = room - fixed * scale
+    let out: Vec<f32> = []
+    for c in children {
+        out.push(if c.hidden { 0.0 } else if c.points > 0 { c.points.to_f32() * scale } else { left * c.part.to_f32() / parts.to_f32() })
+    }
+    out
+}
+
+fn panel(s: State, p: workspace.Panel, paint: Paint, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let area = ui.Box { w: .Fixed(w), h: .Fixed(h), gap: paint.gap }
+    if p.is_group() {
+        let across = p.kind == "row"
+        let each = sizes(p.children, if across { w } else { h }, paint.gap)
+        if across {
+            v.row(p.id, area) { mut v =>
+                for i in 0..p.children.len() { if !p.children[i].hidden { panel(s, p.children[i], paint, each[i], h, mut v) } }
+            }
+        } else {
+            v.col(p.id, area) { mut v =>
+                for i in 0..p.children.len() { if !p.children[i].hidden { panel(s, p.children[i], paint, w, each[i], mut v) } }
+            }
+        }
+        return
+    }
+    let card = v.style(ui.Style { bg: .Some(paint.surface), radius: 10.0, pad: ui.Insets.all(14.0), clip_children: true })
+    let head = v.style(ui.Style { color: .Some(paint.muted), font: ui.Font.sized(paint.size * 0.85, ui.FACE_SEMIBOLD) })
+    v.col(p.id, ui.Box { style: card, w: .Fixed(w), h: .Fixed(h), gap: 10.0 }) { mut v =>
+        if !p.title.is_empty() { v.text_box("title", p.title, .Fill, .Hug, head) }
+        match p.kind {
+            "conversation" => conversation(s, paint, mut v),
+            "tasks" => tasks(s, paint, mut v),
+            _ => {
+                let body = v.style(ui.Style { color: .Some(paint.text), font: ui.Font.sized(paint.size, 0u8) })
+                v.scroll("body", ui.Box { h: .Fill }) { mut v => v.text_box("text", p.text, .Fill, .Hug, body) }
+            },
+        }
+    }
+}
+
+fn conversation(s: State, paint: Paint, mut v: ui.View<Msg>) {
+    let base = ui.Style { color: .Some(paint.text), font: ui.Font.sized(paint.size, 0u8) }
+    let claude = v.style(base)
+    let note = v.style(ui.Style { color: .Some(paint.muted), ..base })
+    let bubble = v.style(ui.Style { bg: .Some(paint.surface.over_srgb(paint.accent, 0.22)), radius: 8.0, pad: ui.Insets.xy(12.0, 8.0) })
+    v.scroll("log", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
+        if s.screen.messages.is_empty() && !s.screen.busy {
+            v.text_box("hello", "Tell Claude what you want. Try: put my notes on the left and make everything darker.", .Fill, .Hug, note)
+        }
+        for i in 0..s.screen.messages.len() {
+            let m = s.screen.messages[i]
+            v.col_ix(i, if m.by == .Person { ui.Box { style: bubble } } else { ui.Box {} }) { mut v =>
+                v.text_box("words", m.text, .Fill, .Hug, if m.by == .Note { note } else { claude })
+            }
+        }
+        if !s.screen.partial.is_empty() { v.text_box("partial", s.screen.partial, .Fill, .Hug, claude) }
+        else if s.screen.busy { v.text_box("thinking", "Working...", .Fill, .Hug, note) }
+        v.spacer("end", .Fill, .Fixed(1.0))
+    }
+    let entry = v.style(ui.Style {
+        color: .Some(if s.field.value.is_empty() { paint.muted } else { paint.text }), font: ui.Font.sized(paint.size, 0u8), pad: ui.Insets.xy(12.0, 8.0)
+        radius: 8.0, border_w: 1.0, border: .Some(paint.muted.with_alpha(0.5))
+    })
+    let small = v.style(ui.Style {
+        color: .Some(paint.text), font: ui.Font.aligned(paint.size * 0.9, ui.FACE_MEDIUM, .Center)
+        radius: 8.0, bg: .Some(paint.accent.with_alpha(0.35))
+    })
+    let tall: ui.Sizing = .Fixed(paint.size + 24.0)
+    let wide: ui.Sizing = .Fixed(paint.size * 3.0 + 28.0)
+    v.row("entry", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        v.text_field("say", "Message Claude", s.field, ui.FieldSpec { h: tall, style: entry }) { move change => .Typed(move change) }
+        v.on_key(.Enter, ui.Mods {}, .Send)
+        if s.screen.busy { v.button_box("stop", "Stop", wide, tall, small, .Stop) }
+        else if s.screen.can_undo { v.button_box("undo", "Undo", wide, tall, small, .Undo) }
+    }
+}
+
+fn tasks(s: State, paint: Paint, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(paint.size * 0.95, 0u8)
+    let done = v.style(ui.Style { color: .Some(paint.muted), font })
+    let now = v.style(ui.Style { color: .Some(paint.text), font })
+    v.scroll("list", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+        if s.screen.tasks.is_empty() { v.text_box("none", "What Claude does will show here.", .Fill, .Hug, done) }
+        // Newest first, so it is in view without scrolling.
+        for i in 0..s.screen.tasks.len() {
+            let t = s.screen.tasks[s.screen.tasks.len() - 1 - i]
+            let words = if t.failed { "${t.text} (didn't work)" } else if t.done { t.text.clone() } else { "${t.text}..." }
+            v.item_styled(s.screen.tasks.len() - 1 - i, words, if t.done { done } else { now })
+        }
+    }
+}

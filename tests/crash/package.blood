@@ -1,0 +1,6 @@
+Package {
+    name: "crash"
+    version: "0.1.0"
+    entry: "crash.main"
+    deps: [Dep { name: "events", source: .Path { path: "../../modules/events" }, caps: [.Clock, .Fs, .Stdio] }]
+}

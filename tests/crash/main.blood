@@ -1,0 +1,65 @@
+/// Kills a program while it writes the event log, again and again, and checks that every event
+/// it reported as written is still there.
+namespace crash
+
+const ROUNDS: u64 = 12
+
+/// Adds events for ever, printing each number once it is written.
+fn write_on(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { events.Failed, std.sys.IoError } {
+    let log = events.Log.open(path)?
+    defer events.Log.close(move log)
+    let n = log.all()?.len()
+    for i in n..std.u64.MAX {
+        log.add(0, "n", "$i")?
+        std.sys.Stdio.write_out("$i\n")?
+    }
+}
+
+fn count(path: str) -> u64 needs { std.sys.Fs } fails { events.Failed } {
+    let log = events.Log.open(path)?
+    defer events.Log.close(move log)
+    let all = log.all()?
+    for i in 0..all.len() { if all[i].body != "$i" { fail events.Failed { reason: "event $i holds ${all[i].body}" } } }
+    all.len()
+}
+
+/// One kill. Returns the last number the program reported.
+fn round(own: str, path: str, wait_ms: u64) -> u64 needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let cmd = std.sys.command(own)
+    cmd.args = [path.clone()]
+    let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+    defer std.sys.IoChild.abort(move c)
+    let end = std.sys.Clock.now() + wait_ms * 1_000_000
+    let said = std.bytes.Bytes.new()
+    while std.sys.Clock.now() < end { let _ = c.read_stdout_within(mut said, 5_000_000) ?? 0 }
+    let text = said.to_str() catch { std.Malformed { .. } => return 0 }
+    let last: u64 = 0
+    // The last line may be cut off by the kill.
+    let lines = text.split("\n")
+    if lines.len() > 1 { last = std.num.parse_u64(lines[lines.len() - 2]) ?? 0 }
+    last
+}
+
+fn all_rounds() -> str needs { std.sys.Host } fails { std.sys.IoError, events.Failed } {
+    let dir = std.r#test.TempDir.with_prefix("crash")?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let path = dir.join("events.db")?
+    let own = std.sys.Process.self_path()?
+    let kept: u64 = 0
+    for i in 0..ROUNDS {
+        let last = round(own, path, 150 + i * 17)?
+        kept = count(path)?
+        if kept < last + 1 { fail events.Failed { reason: "it reported event $last but only $kept are there" } }
+    }
+    "$ROUNDS kills, $kept events, none lost"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        if std.sys.Env.arg(0) is .Some(path) { write_on(path) catch { _ => return 1 }; return 0 }
+        try { std.sys.Stdio.write_out("${all_rounds()?}\n")?; 0 } catch {
+            events.Failed { reason } => { std.sys.Stdio.eprintln("WRONG: $reason"); 1 },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1 },
+        }
+    }
+}

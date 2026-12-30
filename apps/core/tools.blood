@@ -1,0 +1,69 @@
+/// What each of Claude's functions does.
+namespace core
+
+/// Runs a function. The text goes back to Claude; a failure says how to put it right.
+pub fn State.call(mut s: State, name: str, arguments: std.json.Value) -> Result<str, str> needs { std.sys.Fs } {
+    match name {
+        "workspace_get" => .Ok(std.json.encode(s.desk.now)),
+        "workspace_apply" => {
+            let batch = std.json.decode<workspace.Batch>(arguments.encode()) catch { bad => return .Err("That is not a valid change: $bad") }
+            s.desk.apply(batch) catch { refused => return .Err(refused.reason) }
+            s.show_layout(batch.why, false)
+            .Ok("Done. The workspace is at version ${s.desk.now.version}.")
+        },
+        "workspace_undo" => if s.undo() { .Ok("Undone. The workspace is at version ${s.desk.now.version}.") } else { .Err("There is nothing to undo.") },
+        "layout_list" => {
+            let names: Vec<str> = []
+            for entry in std.sys.Fs.list(s.layouts) ?? [] {
+                if entry.name.ends_with(".json") { names.push(entry.name[0..entry.name.len() - 5].clone()) }
+            }
+            .Ok(if names.is_empty() { "None saved." } else { std.text.join(names, ", ") })
+        },
+        "layout_save" | "layout_load" => {
+            let layout = agents.text_of(arguments, "name").trim()
+            if !good_name(layout) { return .Err("Use a name of 1 to 40 letters, digits, spaces or dashes.") }
+            let path = std.path.join(s.layouts, "$layout.json")
+            if name == "layout_save" { s.save(path, layout) } else { s.load(path, layout) }
+        },
+        _ => .Err("There is no function called '$name'."),
+    }
+}
+
+/// Only names that can't leave the layouts folder.
+priv fn good_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 40 { return false }
+    for c in name.chars() {
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn State.save(s: State, path: str, name: str) -> Result<str, str> needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.make_dir_all(s.layouts)?
+        std.sys.write_text(path, std.json.encode(s.desk.now))?
+        .Ok("Saved as '$name'.")
+    } catch { e => .Err("Could not save '$name': $e") }
+}
+
+priv fn State.load(mut s: State, path: str, name: str) -> Result<str, str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch { _ => return .Err("There is no layout called '$name'.") }
+    let doc = std.json.decode<workspace.Document>(text) catch { bad => return .Err("The saved layout '$name' can't be read: $bad") }
+    s.desk.load(doc) catch { refused => return .Err("The saved layout '$name' doesn't fit: ${refused.reason}") }
+    s.show_layout("Layout $name", false)
+    .Ok("Loaded '$name'. The workspace is at version ${s.desk.now.version}.")
+}
+
+/// The words the Activity panel shows for a function.
+pub fn task_words(name: str, arguments: std.json.Value) -> str {
+    match name {
+        "workspace_apply" => { let why = agents.text_of(arguments, "why"); if why.is_empty() { "Changing the window" } else { why } },
+        "workspace_undo" => "Going back one change",
+        "layout_save" => "Saving layout ${agents.text_of(arguments, "name")}",
+        "layout_load" => "Opening layout ${agents.text_of(arguments, "name")}",
+        "workspace_get" => "Looking at the window",
+        "layout_list" => "Listing saved layouts",
+        _ => name.clone(),
+    }
+}

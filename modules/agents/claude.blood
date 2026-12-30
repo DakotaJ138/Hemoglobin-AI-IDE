@@ -1,0 +1,128 @@
+/// Talking to Claude Code: what to start, what to write to it, and what its lines mean.
+/// Hemoglobin runs the unmodified program and never touches the person's sign-in.
+namespace agents
+
+/// Claude's functions live in Core and are served over the same pipe as the conversation.
+pub const TOOL_SERVER: str = "hemoglobin"
+
+pub enum FromClaude {
+    /// The conversation's id, to continue it after a restart.
+    Session(str)
+    Partial(str)
+    Said(str)
+    /// The turn ended. `error` is empty when it went well.
+    Finished { error: str }
+    /// A JSON-RPC message for the tool server.
+    Tool { request: str, message: std.json.Value }
+    /// A request this program doesn't serve.
+    Unknown { request: str }
+    Other
+}
+
+pub fn json_str(text: str) -> std.json.Value { std.json.Value.Str { value: text.clone() } }
+
+/// An object from its members.
+pub fn json_of(members: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let out = std.json.object()
+    for (key, value) in members { out.push(key, value.clone()) }
+    out.finish()
+}
+
+
+priv fn line(v: std.json.Value) -> str {
+    let out = v.encode()
+    out.push("\n")
+    out
+}
+
+/// Claude gets its own short instructions, only our tools, and none of the person's plugins or
+/// settings, which keeps every turn small.
+pub fn arguments(resume: Option<str>) -> Vec<str> {
+    let out: Vec<str> = [
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        "--include-partial-messages", "--tools", "", "--setting-sources", "", "--strict-mcp-config",
+        "--mcp-config", "{\"mcpServers\":{\"$TOOL_SERVER\":{\"type\":\"sdk\",\"name\":\"$TOOL_SERVER\"}}}",
+        "--allowedTools", "mcp__$TOOL_SERVER", "--system-prompt", INSTRUCTIONS,
+    ]
+    if resume is .Some(id) { out.push("--resume"); out.push(id.clone()) }
+    out
+}
+
+const INSTRUCTIONS: str = """
+You are Claude inside Hemoglobin, an environment where you do the work and the person directs you by talking.
+They see a window made of panels, and you control it with your tools. When they ask for a change to the window, make it, then say in one short sentence what changed. Do not describe steps or offer controls to operate by hand.
+Call workspace_get before your first change and whenever a change is refused as out of date. Put related changes in one workspace_apply so that one undo reverses them.
+To show the person notes, plans or results that should stay on screen, use a text panel. This version can't build or run software yet; say so plainly if asked.
+"""
+
+/// Opens the session; Claude Code asks for our tools after it.
+pub fn hello() -> str {
+    line(json_of([
+        ("type", json_str("control_request")), ("request_id", json_str("hello")),
+        ("request", json_of([("subtype", json_str("initialize"))])),
+    ]))
+}
+
+pub fn say(text: str) -> str {
+    line(json_of([
+        ("type", json_str("user")),
+        ("message", json_of([("role", json_str("user")), ("content", json_str(text))])),
+        ("parent_tool_use_id", .Null),
+    ]))
+}
+
+pub fn interrupt(id: str) -> str {
+    line(json_of([
+        ("type", json_str("control_request")), ("request_id", json_str(id)),
+        ("request", json_of([("subtype", json_str("interrupt"))])),
+    ]))
+}
+
+pub fn tool_reply(request: str, message: std.json.Value) -> str {
+    reply(json_of([("subtype", json_str("success")), ("request_id", json_str(request)), ("response", json_of([("mcp_response", message.clone())]))]))
+}
+
+pub fn refuse(request: str) -> str {
+    reply(json_of([("subtype", json_str("error")), ("request_id", json_str(request)), ("error", json_str("Hemoglobin does not serve this request."))]))
+}
+
+priv fn reply(response: std.json.Value) -> str {
+    line(json_of([("type", json_str("control_response")), ("response", response.clone())]))
+}
+
+/// What one line of Claude Code's output means.
+pub fn read(text: str) -> FromClaude {
+    let v = std.json.Value.parse(text) catch { std.json.Bad { .. } => return .Other }
+    match text_of(v, "type") {
+        "system" => if text_of(v, "subtype") == "init" { .Session(text_of(v, "session_id")) } else { .Other },
+        "stream_event" => {
+            // A sub-agent's words are not part of the conversation.
+            if v.get_view("parent_tool_use_id") is .Some(p) && p.is_str() { return .Other }
+            let .Some(event) = v.get_view("event") else { return .Other }
+            let .Some(delta) = event.get_view("delta") else { return .Other }
+            if text_of(delta, "type") == "text_delta" { .Partial(text_of(delta, "text")) } else { .Other }
+        },
+        "assistant" => {
+            if v.get_view("parent_tool_use_id") is .Some(p) && p.is_str() { return .Other }
+            let .Some(message) = v.get_view("message") else { return .Other }
+            let .Some(blocks) = message.get_view("content") else { return .Other }
+            let said = ""
+            for i in 0..blocks.len() {
+                if blocks.at_view(i) is .Some(b) && text_of(b, "type") == "text" { said.push(text_of(b, "text")) }
+            }
+            if said.trim().is_empty() { .Other } else { .Said(said) }
+        },
+        "result" => {
+            let failed = if v.get_view("is_error") is .Some(e) { e.as_bool() ?? false } else { false }
+            .Finished { error: if failed { text_of(v, "result") } else { "" } }
+        },
+        "control_request" => {
+            let id = text_of(v, "request_id")
+            let .Some(request) = v.get_view("request") else { return .Unknown { request: id } }
+            if text_of(request, "subtype") != "mcp_message" || text_of(request, "server_name") != TOOL_SERVER { return .Unknown { request: id } }
+            let .Some(message) = request.get_view("message") else { return .Unknown { request: id } }
+            .Tool { request: id, message: message.to_owned() }
+        },
+        _ => .Other,
+    }
+}

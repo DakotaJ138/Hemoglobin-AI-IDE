@@ -1,0 +1,11 @@
+Package {
+    name: "core"
+    version: "0.1.0"
+    entry: "core.main"
+    deps: [
+        Dep { name: "workspace", source: .Path { path: "../../modules/workspace" } }
+        Dep { name: "protocol", source: .Path { path: "../../modules/protocol" } }
+        Dep { name: "events", source: .Path { path: "../../modules/events" }, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "agents", source: .Path { path: "../../modules/agents" } }
+    ]
+}

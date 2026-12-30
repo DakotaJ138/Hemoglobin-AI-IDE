@@ -1,0 +1,84 @@
+namespace widgets.widgets_tests
+
+fn scene(s: widgets.State, mut sh: ui.FakeShell) -> ui.Scene<widgets.Msg> {
+    let w = ui.Scene.open<widgets.Msg>(64, 1200.0, 800.0)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, widgets.draw)
+    w
+}
+
+fn moved() -> str {
+    let doc = workspace.Document.starting()
+    let batch = std.json.decode<workspace.Batch>(r#"{"base":1,"why":"x","ops":[{"op":"add","to":"root","index":0,"panel":{"id":"left","kind":"col"}},{"op":"move","id":"talk","to":"left"}]}"#) catch { std.json.Bad { .. } => return "" }
+    let next = doc.apply(batch) catch { workspace.Refused { .. } => return "" }
+    std.json.encode(protocol.ToShell.Layout { doc: next, can_undo: true })
+}
+
+test "the message box is found wherever the conversation goes" {
+    let s = widgets.State.new()
+    let sh = ui.FakeShell {}
+    let w = scene(s, mut sh)
+    assert w.rect_of(s.box_id()) is .Some(_)
+    let cmds = ui.Cmds.new<widgets.Msg>()
+    widgets.on(mut s, .Heard(moved()), mut cmds)
+    assert s.screen.doc.root.children[0].id == "left"
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, widgets.draw)
+    assert w.rect_of(s.box_id()) is .Some(_)
+}
+
+test "a layout waits for a pause in typing" {
+    let s = widgets.State.new()
+    let cmds = ui.Cmds.new<widgets.Msg>()
+    s.now = 5_000_000_000
+    s.field.set("half a sent")
+    s.note_typing()
+    s.now += 100_000_000
+    widgets.on(mut s, .Heard(moved()), mut cmds)
+    assert s.screen.doc.version == 1 && s.held.is_some()
+    s.now += 1_000_000_000
+    assert !s.typing()
+    widgets.on(mut s, .Settle, mut cmds)
+    assert s.screen.doc.version == 2 && s.held.is_none()
+}
+
+test "Send passes the words on once, Stop only while Claude works" {
+    let s = widgets.State.new()
+    let cmds = ui.Cmds.new<widgets.Msg>()
+    s.field.set("  hello ")
+    widgets.on(mut s, .Send, mut cmds)
+    widgets.on(mut s, .Send, mut cmds)
+    widgets.on(mut s, .Stop, mut cmds)
+    assert s.out == [protocol.ToCore.Say("hello")]
+    s.screen.busy = true
+    widgets.on(mut s, .Stop, mut cmds)
+    assert s.out.len() == 2
+}
+
+test "panels share the space and fixed ones give way in a small window" {
+    let a = workspace.Panel { id: "a", kind: "text", points: 300 }
+    let b = workspace.Panel { id: "b", kind: "text", part: 1 }
+    let c = workspace.Panel { id: "c", kind: "text", part: 3 }
+    let wide = widgets.sizes([a.clone(), b.clone(), c.clone()], 1120.0, 10.0)
+    assert wide[0] == 300.0 && wide[1] == 200.0 && wide[2] == 600.0
+    let narrow = widgets.sizes([a, b, c], 220.0, 10.0)
+    assert narrow[0] == 140.0 && narrow[1] > 0.0
+}
+
+test "the newest words stay in view unless the person scrolled up" {
+    let s = widgets.State.new()
+    let sh = ui.FakeShell {}
+    let w = scene(s, mut sh)
+    w.prefer(.Instant)
+    assert widgets.at_end(s, w)
+    for i in 0..60u64 { s.screen.take(.Said(protocol.Message { by: .Claude, text: "Reply $i" })) }
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, widgets.draw)
+    assert !widgets.at_end(s, w)
+    assert widgets.to_end(s, mut w)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, widgets.draw)
+    assert widgets.at_end(s, w)
+    let log = s.log_id()
+    let .Some(area) = w.rect_of(log) else { assert false; return }
+    let .Some(last) = w.rect_of(log.index(59)) else { assert false; return }
+    assert last.y >= area.y && last.y + last.h <= area.y + area.h
+}

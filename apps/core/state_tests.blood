@@ -1,0 +1,29 @@
+namespace core.state_tests
+
+fn args(text: str) -> std.json.Value { std.json.Value.parse(text) catch { std.json.Bad { .. } => .Null } }
+
+test "Claude reshapes, saves, undoes and loads, and a restart brings it all back" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("core")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let s = core.State.new(dir.join("layouts")?)
+        s.said(.Person, "notes please")
+        assert s.call("workspace_apply", args(r#"{"base":1,"why":"Notes","ops":[{"op":"add","index":0,"panel":{"id":"n","kind":"text","text":"x"}}]}"#)).is_ok()
+        assert s.screen.doc.root.children[0].id == "n"
+        assert s.call("layout_save", args(r#"{"name":"Notes left"}"#)).is_ok()
+        assert s.call("workspace_undo", args("{}")).is_ok()
+        assert s.screen.doc.root.children.len() == 2
+        assert s.call("layout_load", args(r#"{"name":"Notes left"}"#)).is_ok()
+        assert s.call("layout_list", args("{}")) is .Ok(t) && t == "Notes left"
+        assert s.call("layout_load", args(r#"{"name":"../../x"}"#)) is .Err(why) && why.contains("Use a name")
+        assert s.call("workspace_apply", args(r#"{"base":1,"why":"old","ops":[{"op":"remove","id":"n"}]}"#)) is .Err(why) && why.contains("version")
+        assert s.call("workspace_apply", args(r#"{"base":1}"#)) is .Err(why) && why.contains("not a valid change")
+
+        let again = core.State.new("")
+        for (kind, body) in s.to_log { again.replay(kind, body) }
+        assert again.screen.doc == s.screen.doc
+        assert again.screen.messages == s.screen.messages
+        assert again.undo()
+        assert again.screen.doc.root.children.len() == 2
+    }
+}

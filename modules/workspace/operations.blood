@@ -1,0 +1,160 @@
+/// Changes to the workspace. A batch applies completely or not at all.
+namespace workspace
+
+/// One change. `op` picks which of the other fields count.
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields: true)
+pub struct Op {
+    pub op: str
+    pub id: str = ""
+    pub to: str = ""
+    pub index: Option<u64>
+    pub panel: Option<Panel>
+    pub title: Option<str>
+    pub text: Option<str>
+    pub points: Option<u32>
+    pub part: Option<u32>
+    pub hidden: Option<bool>
+    pub kind: Option<str>
+    pub look: Option<Look>
+}
+
+@derive(std.Json, Eq, Show)
+@std.Json(deny_unknown_fields: true)
+pub struct Batch {
+    pub base: u64
+    pub why: str
+    pub ops: Vec<Op>
+}
+
+/// Why a batch was refused, in words Claude can act on.
+@derive(Eq, Show)
+pub struct Refused { pub reason: str }
+
+priv fn known_kind(kind: str) -> bool {
+    if kind == "row" || kind == "col" { return true }
+    for (name, _) in content_kinds() { if name == kind { return true } }
+    false
+}
+
+priv fn kind_names() -> str {
+    let names: Vec<str> = ["row", "col"]
+    for (name, _) in content_kinds() { names.push(name.clone()) }
+    std.text.join(names, ", ")
+}
+
+priv fn insert(mut root: Panel, to: str, index: Option<u64>, panel: Panel) fails { Refused } {
+    let .Some(group) = root.find(to) else { fail Refused { reason: "No panel is called '$to'." } }
+    if !group.is_group() { fail Refused { reason: "'$to' is a ${group.kind}, so it can't hold panels. Use a row or col." } }
+    let _ = root.edit(to) { mut g =>
+        let at = index ?? g.children.len()
+        if at > g.children.len() { at = g.children.len() }
+        g.children.insert(at, panel.clone()) ?? ()
+    }
+}
+
+priv fn apply_one(mut doc: Document, op: Op) fails { Refused } {
+    match op.op {
+        "add" => {
+            let .Some(panel) = op.panel.clone() else { fail Refused { reason: "add needs `panel`." } }
+            insert(mut doc.root, if op.to.is_empty() { "root" } else { op.to.clone() }, op.index, panel)?
+        },
+        "remove" => {
+            if doc.root.take(op.id) is .None { fail Refused { reason: "No removable panel is called '${op.id}'." } }
+        },
+        "move" => {
+            let .Some(panel) = doc.root.take(op.id) else { fail Refused { reason: "No movable panel is called '${op.id}'." } }
+            insert(mut doc.root, op.to, op.index, panel)?
+        },
+        "set" => {
+            if op.kind is .Some(kind) && doc.root.find(op.id) is .Some(now) {
+                if now.is_group() != (kind == "row" || kind == "col") {
+                    fail Refused { reason: "'${op.id}' is a ${now.kind} and can't become a $kind. Only row and col can swap." }
+                }
+            }
+            let found = doc.root.edit(op.id) { mut p =>
+                if op.title is .Some(v) { p.title = v.clone() }
+                if op.text is .Some(v) { p.text = v.clone() }
+                if op.hidden is .Some(v) { p.hidden = v }
+                if op.kind is .Some(v) { p.kind = v.clone() }
+                if op.part is .Some(v) { p.part = v; p.points = 0 }
+                if op.points is .Some(v) { p.points = v }
+            }
+            if !found { fail Refused { reason: "No panel is called '${op.id}'." } }
+        },
+        "look" => {
+            let .Some(look) = op.look.clone() else { fail Refused { reason: "look needs `look`." } }
+            doc.look = look
+        },
+        _ => fail Refused { reason: "Unknown op '${op.op}'. Use add, remove, move, set or look." },
+    }
+}
+
+priv fn check_panel(p: Panel, shown: bool, mut ids: Set<str>, mut talks: u64) fails { Refused } {
+    if p.id.is_empty() { fail Refused { reason: "Every panel needs an id." } }
+    if !ids.insert(p.id.clone()) { fail Refused { reason: "Two panels are called '${p.id}'." } }
+    if !known_kind(p.kind) { fail Refused { reason: "'${p.kind}' is not a panel kind. Kinds: ${kind_names()}." } }
+    if p.points != 0 && (p.points < MIN_POINTS || p.points > MAX_POINTS) {
+        fail Refused { reason: "'${p.id}' is ${p.points} points. Use $MIN_POINTS to $MAX_POINTS, or 0 with a part." }
+    }
+    if p.part == 0 || p.part > 100 { fail Refused { reason: "'${p.id}' has part ${p.part}. Use 1 to 100." } }
+    let visible = shown && !p.hidden
+    if p.kind == "conversation" {
+        if !visible { fail Refused { reason: "The conversation can't be hidden." } }
+        talks += 1
+    }
+    if !p.is_group() && !p.children.is_empty() { fail Refused { reason: "'${p.id}' is a ${p.kind} and can't hold panels." } }
+    for c in p.children { check_panel(c, visible, mut ids, mut talks)? }
+}
+
+pub fn parse_color(text: str) -> Option<(u8, u8, u8)> {
+    let b = std.bytes.of_str(text)
+    if b.len() != 7 || b[0] != '#' { return .None }
+    let out: [u8; 3] = [0, 0, 0]
+    for i in 1..7u64 {
+        let c = b[i]
+        let d: u8 = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { return .None }
+        out[(i - 1) / 2] = out[(i - 1) / 2] * 16 + d
+    }
+    .Some((out[0], out[1], out[2]))
+}
+
+/// Roughly how bright a color is, 0 to 255.
+priv fn brightness(c: (u8, u8, u8)) -> u32 { (c.0.to_u32() * 299 + c.1.to_u32() * 587 + c.2.to_u32() * 114) / 1000 }
+
+priv fn check_look(look: Look) fails { Refused } {
+    for (name, value) in [("accent", look.accent.clone()), ("background", look.background.clone()), ("surface", look.surface.clone()), ("text", look.text.clone())] {
+        if parse_color(value) is .None { fail Refused { reason: "$name is '$value'. Write colors like #1a2b3c." } }
+    }
+    if look.font_size < 11 || look.font_size > 32 { fail Refused { reason: "font_size must be 11 to 32." } }
+    if look.gap > 40 { fail Refused { reason: "gap must be 0 to 40." } }
+    let ink = brightness(parse_color(look.text) ?? (0, 0, 0))
+    for behind in [look.background.clone(), look.surface.clone()] {
+        let under = brightness(parse_color(behind) ?? (0, 0, 0))
+        let gap = if ink > under { ink - under } else { under - ink }
+        if gap < 90 { fail Refused { reason: "Text ${look.text} is too close to $behind to read." } }
+    }
+}
+
+pub fn Document.check(doc: Document) fails { Refused } {
+    if !doc.root.is_group() || doc.root.hidden { fail Refused { reason: "The root must be a visible row or col." } }
+    let ids: Set<str> = Set.new()
+    let talks: u64 = 0
+    check_panel(doc.root, true, mut ids, mut talks)?
+    if talks != 1 { fail Refused { reason: "There must be exactly one conversation; this has $talks." } }
+    if ids.len() > MAX_PANELS { fail Refused { reason: "At most $MAX_PANELS panels; this has ${ids.len()}." } }
+    check_look(doc.look)?
+}
+
+/// The document after `batch`, one version newer.
+pub fn Document.apply(doc: Document, batch: Batch) -> Document fails { Refused } {
+    if batch.base != doc.version {
+        fail Refused { reason: "The workspace is at version ${doc.version}, not ${batch.base}. Read it again with workspace_get." }
+    }
+    if batch.ops.is_empty() { fail Refused { reason: "There are no ops." } }
+    let next = doc.clone()
+    for op in batch.ops { apply_one(mut next, op)? }
+    next.check()?
+    next.version = doc.version + 1
+    next
+}

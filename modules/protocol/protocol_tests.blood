@@ -1,0 +1,25 @@
+namespace protocol.protocol_tests
+
+test "lines arrive whole however the bytes are cut" {
+    let l = protocol.Lines.new()
+    assert l.feed(std.bytes.of_str("ab").view_of()).is_empty()
+    assert l.feed(std.bytes.of_str("c\n\nd\ne").view_of()) == ["abc", "d"]
+    assert l.feed(std.bytes.of_str("\n").view_of()) == ["e"]
+}
+
+test "every message survives the pipe and a screen follows them" {
+    let s = protocol.Screen { doc: workspace.Document.starting() }
+    let sent: Vec<protocol.ToShell> = [
+        .Busy(true), .Partial("Hel"), .Partial("lo"), .TaskStarted("Look"), .TaskEnded { failed: false },
+        .Said(protocol.Message { by: .Claude, text: "Hello \"you\"\n" }),
+    ]
+    for m in sent {
+        let line = protocol.line_of(m)
+        let back = std.json.decode<protocol.ToShell>(line.trim())?
+        assert back == m
+        s.take(back)
+    }
+    assert s.messages.len() == 1 && s.partial.is_empty() && s.busy && s.tasks[0].done
+    s.take(.All(protocol.Screen { doc: workspace.Document.starting(), draft: "x" }))
+    assert s.draft == "x" && s.messages.is_empty()
+}

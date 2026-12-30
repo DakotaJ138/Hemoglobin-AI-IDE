@@ -1,0 +1,96 @@
+/// What Core and Shell say to each other: one JSON value per line over the Shell's standard
+/// input and output. Core holds all state, so a Shell that starts again gets everything in `All`.
+namespace protocol
+
+@derive(std.Json, Eq, Show, Copy)
+pub enum Speaker { Person, Claude, Note }
+
+@derive(std.Json, Eq, Show)
+pub struct Message {
+    pub by: Speaker
+    pub text: str
+}
+
+/// One thing Claude did, for the Activity panel.
+@derive(std.Json, Eq, Show)
+pub struct Task {
+    pub text: str
+    pub done: bool
+    pub failed: bool = false
+}
+
+/// Everything on screen.
+@derive(std.Json, Eq, Show)
+pub struct Screen {
+    pub doc: workspace.Document
+    pub can_undo: bool = false
+    pub messages: Vec<Message> = []
+    pub partial: str = ""
+    pub tasks: Vec<Task> = []
+    pub busy: bool = false
+    pub draft: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub enum ToShell {
+    All(Screen)
+    Layout { doc: workspace.Document, can_undo: bool }
+    Said(Message)
+    /// More of the reply Claude is writing.
+    Partial(str)
+    TaskStarted(str)
+    /// The last started task ended.
+    TaskEnded { failed: bool }
+    Busy(bool)
+}
+
+@derive(std.Json, Eq, Show)
+pub enum ToCore {
+    Ready
+    Say(str)
+    /// What is typed but not sent, so it outlives the Shell.
+    Draft(str)
+    Stop
+    Undo
+    Closed
+}
+
+pub fn line_of<T: std.Json>(message: T) -> str {
+    let text = std.json.encode(message)
+    text.push("\n")
+    text
+}
+
+/// Cuts a byte stream into lines, keeping an unfinished one for later.
+pub struct Lines { priv rest: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+pub fn Lines.new() -> Lines { Lines {} }
+
+/// The complete lines after adding `chunk`. A line that isn't UTF-8 is dropped.
+pub fn Lines.feed(mut l: Lines, chunk: [u8]) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in chunk {
+        if b != '\n' { l.rest.push_byte(b); continue }
+        let text = l.rest.to_str() catch { std.Malformed { .. } => "" }
+        if !text.trim().is_empty() { out.push(text) }
+        l.rest.clear()
+    }
+    out
+}
+
+/// Applies one Core message to what the Shell shows.
+pub fn Screen.take(mut s: Screen, message: ToShell) {
+    match message {
+        .All(all) => s = all.clone(),
+        .Layout { doc, can_undo } => { s.doc = doc.clone(); s.can_undo = can_undo },
+        .Said(m) => { s.messages.push(m.clone()); if m.by == .Claude { s.partial = "" } },
+        .Partial(text) => s.partial.push(text),
+        .TaskStarted(text) => s.tasks.push(Task { text: text.clone(), done: false }),
+        .TaskEnded { failed } => if s.tasks.len() > 0 {
+            let last = s.tasks.len() - 1
+            s.tasks[last].done = true
+            s.tasks[last].failed = failed
+        },
+        .Busy(on) => { s.busy = on; if !on { s.partial = "" } },
+    }
+}

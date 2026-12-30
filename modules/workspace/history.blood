@@ -1,0 +1,41 @@
+/// The current workspace and the ones before it.
+namespace workspace
+
+const MAX_UNDO: u64 = 100
+
+pub struct Desk {
+    pub now: Document
+    priv past: Vec<Document> = []
+}
+
+pub fn Desk.new(now: Document) -> Desk { Desk { now: now.clone() } }
+
+pub fn Desk.can_undo(d: Desk) -> bool { !d.past.is_empty() }
+
+priv fn Desk.replace(mut d: Desk, next: Document) {
+    d.past.push(d.now.clone())
+    if d.past.len() > MAX_UNDO { let _ = try d.past.remove(0) }
+    d.now = next.clone()
+}
+
+pub fn Desk.apply(mut d: Desk, batch: Batch) fails { Refused } {
+    let next = d.now.apply(batch)?
+    d.replace(next)
+}
+
+/// Goes back one change. The version still moves forward, so a batch written against the
+/// undone layout is refused.
+pub fn Desk.undo(mut d: Desk) -> bool {
+    let .Some(old) = (try d.past.pop()).ok() else { return false }
+    old.version = d.now.version + 1
+    d.now = old
+    true
+}
+
+/// Puts a saved layout on screen. Undo returns to the one before.
+pub fn Desk.load(mut d: Desk, saved: Document) fails { Refused } {
+    let next = saved.clone()
+    next.check()?
+    next.version = d.now.version + 1
+    d.replace(next)
+}

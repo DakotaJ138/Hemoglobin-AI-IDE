@@ -1,0 +1,27 @@
+namespace events.events_tests
+
+fn write_two(path: str) needs { std.sys.Fs } fails { events.Failed } {
+    let log = events.Log.open(path)?
+    defer events.Log.close(move log)
+    log.add(1, "said", "it's \"quoted\"")?
+    log.add(2, "layout", "{}")?
+}
+
+fn read_all(path: str) -> Vec<events.Event> needs { std.sys.Fs } fails { events.Failed } {
+    let log = events.Log.open(path)?
+    defer events.Log.close(move log)
+    log.all()?
+}
+
+test "events come back in order after closing" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("events")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("events.db")?
+        write_two(path)?
+        let all = read_all(path)?
+        assert all.len() == 2
+        assert all[0].kind == "said" && all[0].body == "it's \"quoted\""
+        assert all[1].kind == "layout"
+    }
+}

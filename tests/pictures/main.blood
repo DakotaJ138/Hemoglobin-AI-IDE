@@ -1,0 +1,46 @@
+/// Draws the window without a screen and saves pictures, so its looks can be checked.
+/// Usage: pictures FOLDER
+namespace pictures
+
+const W: f32 = 1200.0
+const H: f32 = 780.0
+
+fn shoot(s: widgets.State, mut w: ui.Scene<widgets.Msg>, mut sh: ui.Window, path: str) -> bool needs { ui.WindowHost } {
+    w.invalidate()
+    let kind = w.step_with(s, mut sh, ui.OutlineText {}, widgets.draw)
+    let _ = sh.present_offscreen(mut w, kind, false)
+    sh.screenshot(path)
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host } {
+        let folder = std.sys.Env.arg(0) ?? "."
+        let sh = ui.Window.open(W, H, "pictures", .Dark, ui.SurfaceMode.Headless)
+        if !sh.is_open() { return 2 }
+        let w = ui.Scene.open<widgets.Msg>(64, W, H)
+        w.prefer(.Instant)
+        let s = widgets.State.new()
+        let ok = shoot(s, mut w, mut sh, std.path.join(folder, "1-start.png"))
+        s.screen.take(.Said(protocol.Message { by: .Person, text: "Put my notes on the left and make it all darker" }))
+        s.screen.take(.Busy(true))
+        s.screen.take(.TaskStarted("Notes on the left"))
+        s.screen.take(.Partial("I'm adding a notes panel on the left now, and "))
+        s.field.set("and make the text bigger")
+        ok = shoot(s, mut w, mut sh, std.path.join(folder, "2-working.png")) && ok
+        let batch = std.json.decode<workspace.Batch>(CHANGE) ?? return 3
+        let next = s.screen.doc.apply(batch) ?? return 4
+        s.screen.take(.Layout { doc: next, can_undo: true })
+        s.screen.take(.TaskEnded { failed: false })
+        s.screen.take(.Said(protocol.Message { by: .Claude, text: "Your notes are on the left, and everything is darker with bigger text. This longer reply shows how words wrap when they reach the edge of the panel.\n\nA second paragraph follows." }))
+        s.screen.take(.Said(protocol.Message { by: .Note, text: "Stopped." }))
+        s.screen.take(.Busy(false))
+        ok = shoot(s, mut w, mut sh, std.path.join(folder, "3-changed.png")) && ok
+        sh.close()
+        if ok { 0 } else { 1 }
+    }
+}
+
+const CHANGE: str = r##"{"base":1,"why":"x","ops":[
+{"op":"add","to":"root","index":0,"panel":{"id":"left","kind":"col","part":1,"children":[{"id":"notes","kind":"text","title":"Notes","text":"Buy blood oranges.\n\nThe suspension felt stiff in the last test."}]}},
+{"op":"move","id":"tasks","to":"left"},{"op":"set","id":"tasks","points":200},
+{"op":"look","look":{"accent":"#3a7bdc","background":"#050608","surface":"#0d0f13","text":"#f2f4f8","font_size":18,"gap":12}}]}"##

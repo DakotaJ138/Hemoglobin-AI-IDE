@@ -1,0 +1,48 @@
+/// The record of everything that happened, only ever added to. State is rebuilt by reading it.
+/// Only Core opens it.
+namespace events
+
+pub struct Event {
+    pub kind: str
+    pub body: str
+}
+
+/// The record could not be opened or written.
+@derive(Eq, Show)
+pub struct Failed { pub reason: str }
+
+pub linear struct Log { priv db: bsqlite.Database }
+
+pub fn Log.open(path: str) -> Log needs { std.sys.Fs } fails { Failed } {
+    try {
+        let db = bsqlite.Database.open_rw(path)?
+        errdefer bsqlite.Database.close(move db)
+        let _ = db.exec("CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL)")?
+        Log { db: move db }
+    } catch { e => fail Failed { reason: "$e" } }
+}
+
+pub fn Log.close(move l: Log) needs { std.sys.Fs } {
+    let Log { db } = move l
+    bsqlite.Database.close(move db)
+}
+
+/// Durable when this returns. `at` is wall time in milliseconds.
+pub fn Log.add(mut l: Log, at: i64, kind: str, body: str) needs { std.sys.Fs } fails { Failed } {
+    let params: Vec<bsqlite.OwnedVal> = [.Int(at), bsqlite.OwnedVal.text(kind), bsqlite.OwnedVal.text(body)]
+    let _ = l.db.exec_params("INSERT INTO events (at, kind, body) VALUES (?, ?, ?)", params.view_of()) catch { e => fail Failed { reason: "$e" } }
+}
+
+/// Every event in order.
+pub fn Log.all(mut l: Log) -> Vec<Event> needs { std.sys.Fs } fails { Failed } {
+    let rows = l.db.query("SELECT kind, body FROM events ORDER BY seq") catch { e => fail Failed { reason: "$e" } }
+    let out: Vec<Event> = []
+    for i in 0..rows.len() {
+        out.push(Event { kind: cell(rows, i, 0), body: cell(rows, i, 1) })
+    }
+    out
+}
+
+priv fn cell(rows: bsqlite.RowSet, row: u64, column: u64) -> str {
+    if rows.cell(row, column) is .Some(.Text(bytes)) { std.text.from_utf8_slice(bytes.view_of()) catch { std.Malformed { .. } => "" } } else { "" }
+}

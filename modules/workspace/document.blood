@@ -1,0 +1,96 @@
+/// The workspace as data. The Shell draws what this document says and nothing else, so Claude
+/// reshapes the screen by changing the document.
+namespace workspace
+
+pub const MAX_PANELS: u64 = 64
+pub const MIN_POINTS: u32 = 80
+pub const MAX_POINTS: u32 = 4000
+
+/// One node. `row` and `col` hold children; every other kind shows something.
+/// `points` above zero fixes the size along the parent; otherwise `part` is a share of the space.
+@derive(std.Json, Eq, Show)
+pub struct Panel {
+    pub id: str
+    pub kind: str
+    pub title: str = ""
+    pub text: str = ""
+    pub points: u32 = 0
+    pub part: u32 = 1
+    pub hidden: bool = false
+    pub children: Vec<Panel> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Look {
+    pub accent: str = "#dc1f3a"
+    pub background: str = "#111214"
+    pub surface: str = "#1a1c20"
+    pub text: str = "#eceef2"
+    pub font_size: u32 = 15
+    pub gap: u32 = 10
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Document {
+    pub version: u64 = 1
+    pub root: Panel
+    pub look: Look = Look {}
+}
+
+/// The panel kinds that show content, with what each is for. Claude reads this list.
+pub fn content_kinds() -> Vec<(str, str)> {
+    [
+        ("conversation", "Messages and the box to type in. Exactly one always exists."),
+        ("tasks", "What Claude is doing now and has done."),
+        ("text", "Words you write in `text`, for notes, plans or results."),
+    ]
+}
+
+pub fn Panel.is_group(p: Panel) -> bool { p.kind == "row" || p.kind == "col" }
+
+pub fn Document.starting() -> Document {
+    Document {
+        root: Panel { id: "root", kind: "row", children: [
+            Panel { id: "talk", kind: "conversation", title: "Conversation", part: 2 },
+            Panel { id: "tasks", kind: "tasks", title: "Activity" },
+        ] }
+    }
+}
+
+pub fn Panel.find(p: Panel, id: str) -> Option<Panel> {
+    if p.id == id { return .Some(p.clone()) }
+    for c in p.children {
+        if c.find(id) is .Some(hit) { return .Some(hit) }
+    }
+    .None
+}
+
+/// The id of the group that holds `id`.
+pub fn Panel.parent_of(p: Panel, id: str) -> Option<str> {
+    for c in p.children {
+        if c.id == id { return .Some(p.id.clone()) }
+        if c.parent_of(id) is .Some(hit) { return .Some(hit) }
+    }
+    .None
+}
+
+/// Runs `edit` on the panel called `id`. False when there is none.
+pub fn Panel.edit(mut p: Panel, id: str, edit: |mut Panel| -> ()) -> bool {
+    if p.id == id {
+        edit(mut p)
+        return true
+    }
+    for i in 0..p.children.len() {
+        if p.children[i].edit(id, edit) { return true }
+    }
+    false
+}
+
+/// Takes the panel called `id` out of its group.
+pub fn Panel.take(mut p: Panel, id: str) -> Option<Panel> {
+    for i in 0..p.children.len() {
+        if p.children[i].id == id { return (try p.children.remove(i)).ok() }
+        if p.children[i].take(id) is .Some(hit) { return .Some(hit) }
+    }
+    .None
+}
