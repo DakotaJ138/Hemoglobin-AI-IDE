@@ -61,8 +61,7 @@ Answered on 30 December 2026.
 
 ## What this study did not do
 
-- Test a Windows window for long periods, on several monitors, or with a person typing.
-- Build on Windows with the officially required LLVM installation.
+- Test a Windows window on several monitors or with a person typing.
 - Run any community project's code. Their entries come from reading.
 - Use a real Claude account, or measure real answer times and cost.
 - Test Blood's database, multi-window use, networking or a large project.

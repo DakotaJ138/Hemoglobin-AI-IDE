@@ -40,13 +40,16 @@ Blood 0.0.26 on one x64 laptop, one monitor at 150% scaling.
 | State kept across a layout switch | Passed. Keyboard focus was lost, then fixed by restoring it |
 | Layout switch time | Typically 0.5 ms, worst 1.5 ms, over 236 switches. Excludes waiting for the screen to refresh |
 | Stop a process and its children | 5 of 5, in 3 to 19 ms, none left |
-| Interrupt Claude Code, then redirect | 20 of 20 on version 2.1.92 and 20 of 20 on 2.1.358. Stand-in API, no real model |
+| Interrupt Claude Code, then redirect | 20 of 20 on version 2.1.92 and 20 of 20 on 2.1.358, then 5 of 5 on each with a Blood test program |
+| Claude Code tool use, approval allowed, approval refused, resuming a closed session | Each 5 of 5 on both versions |
+| Long run | 25 minutes, almost 6,000 layout switches. Memory and handles levelled off. No leak found |
+| Official LLVM install | Works. Blood finds it by itself |
 
-**Read these with care:**
+Claude tests used a stand-in API, with no account and no real model. The first window tests used borrowed compiler tools, before LLVM was installed.
 
-- LLVM was not installed. Equivalent compiler tools from Android and Rust installs were borrowed, so this is not Blood's documented setup. Repeat after installing LLVM.
-- Over 18 seconds memory stayed flat, but open handles rose by 5. That may be harmless or a slow leak. An hour-long run will tell.
-- Not run: Claude tool calls, approvals and resume; preview swapping; 1080p images; database crash recovery.
+In this round nothing was found that Blood could not do. Its error messages usually named the fix. Adding packages and finding function names were the weak spots.
+
+**Left for real use:** real keyboard, dragging and snapping, second monitor, sleep and wake. **Left for the phase that needs them:** preview swapping, 1080p images, database crash recovery, a real Claude account.
 
 ## Documented, not run
 

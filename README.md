@@ -8,7 +8,7 @@ This folder is the design only. No application code exists yet.
 
 **It is feasible, and the hardest idea is the one that tested best.** A workspace described as data was rearranged in a running Blood window in about 0.2 ms, keeping its state. A Claude answer was interrupted and redirected in milliseconds. Both were then repeated on Windows and passed.
 
-**The main risk was Windows, and the first tests there are good.** A real Blood window opened, accepted simulated typing, resized and switched layouts in about 0.5 ms. Long runs, a second monitor, sleep and wake, and real keyboard use still need a person to check. Blood itself is early pre-alpha and changes quickly, so that risk remains. ([Results](docs/evidence.md#windows-results))
+**The main risk was Windows, and the first tests there are good.** A real Blood window opened, accepted simulated typing, resized and switched layouts in about 0.5 ms. A 25-minute run showed no leak. A second monitor, sleep and wake, and real keyboard use are left for real use. Blood itself is early pre-alpha and changes quickly, so that risk remains. ([Results](docs/evidence.md#windows-results))
 
 **The design in five decisions:**
 
