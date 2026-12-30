@@ -27,10 +27,17 @@ enum JobKind {
     Panel { making: Making, call: Option<Call> }
     /// Seeing whether a task is done.
     Check { task: u64 }
+    /// Measuring a program, for the call that asked.
+    Trial { call: Call }
 }
 
 /// A function call of Claude's that isn't answered yet.
-struct Call { request: str, id: std.json.Value }
+struct Call {
+    request: str
+    id: std.json.Value
+    /// Which of the worker's sessions asked, or 0 for the conversation.
+    hand: u64
+}
 
 /// A call that waits for something from the Shell.
 struct Wait { call: Call, what: WaitFor, until: u64 }
@@ -118,8 +125,12 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
     let waits: Vec<Wait> = []
     for id in s.find_made() {
         let source = std.sys.Fs.read_text(source_path(setup.at, id)) ?? ""
-        let _ = make(setup, mut s, mut jobs, id, "", source, .None)
+        let folder = ""
+        for m in s.screen.made { if m.id == id { folder = m.folder.clone() } }
+        let _ = make(setup, mut s, mut jobs, id, "", source, folder, "", .None)
     }
+    // Files may have changed while Hemoglobin was closed.
+    s.touched = 1
     let stop_by: Option<u64> = .None
     let closing = false
     let status: u8 = 0
@@ -132,12 +143,14 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
                 .Undo => { let _ = s.undo() },
                 .Closed => closing = true,
                 .Kept { id, state } => s.keep(id, state),
-                .Running(id) => if !claude.is_empty() { drawn(mut s, mut claude[0], mut waits, id, "") },
+                .Running(id) => drawn(mut s, mut claude, mut hand, mut waits, id, ""),
                 .Broke { id, why } => {
                     s.screen.take(.Made(broken(s, id, why)))
-                    if !claude.is_empty() { drawn(mut s, mut claude[0], mut waits, id, why) }
+                    drawn(mut s, mut claude, mut hand, mut waits, id, why)
                 },
-                .Looked { ok, window, area } => if !claude.is_empty() { looked(mut s, mut claude[0], mut waits, ok, window, area) },
+                .Looked { ok, window, area } => looked(mut s, mut claude, mut hand, mut waits, ok, window, area),
+                .Tune { id, values, first } => s.tuned(id, values, first),
+                .Handled { id, text, own } => s.note_handled(id, text, own),
                 .Say(words) => {
                     s.screen.draft = ""
                     s.said(.Person, words)
@@ -163,10 +176,10 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
             }
         }
         if !claude.is_empty() {
-            for text in claude[0].read(TURN_NS) { hear(setup, mut s, mut claude[0], mut hand, mut shift, mut jobs, mut waits, text, mut stop_by) }
+            for text in claude[0].read(TURN_NS) { hear(setup, mut s, mut claude, mut hand, mut shift, mut jobs, mut waits, text, mut stop_by) }
         }
         if !hand.is_empty() {
-            for text in hand[0].read(TURN_NS) { if !hand.is_empty() { hear_worker(setup, mut s, mut hand, mut shift, mut jobs, text) } }
+            for text in hand[0].read(TURN_NS) { if !hand.is_empty() { hear_worker(setup, mut s, mut claude, mut hand, mut shift, mut jobs, mut waits, text) } }
         }
         if shift.halt is .Some(_) && (hand.is_empty() || hand[0].ended || std.sys.Clock.now() > shift.until) { wrap_up(mut s, mut hand, mut shift, false) }
         else if !hand.is_empty() && hand[0].ended { worker_gone(mut s, mut hand, mut shift) }
@@ -184,7 +197,11 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
                 let Job { child, kind, said, .. } = move job
                 stop_child(move child)
                 match kind {
-                    .Panel { making, call } => built(mut s, mut claude, mut waits, making, call, good, said),
+                    .Panel { making, call } => built(mut s, mut claude, mut hand, mut waits, making, call, good, said),
+                    .Trial { call } => {
+                        let (words, bad) = match trial_words(said) { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
+                        answer(mut s, mut claude, mut hand, call, words, bad)
+                    },
                     .Check { task } => checked(mut s, mut hand, mut shift, task, good, said),
                 }
             }
@@ -193,7 +210,7 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
         while w < waits.len() {
             if now <= waits[w].until { w += 1; continue }
             let old = waits.remove(w) catch { NotFound { .. } => break }
-            if !claude.is_empty() { answer(mut s, mut claude[0], old.call, "The window didn't answer in time.", true) }
+            answer(mut s, mut claude, mut hand, old.call, "The window didn't answer in time.", true)
         }
         let late = stop_by is .Some(at) && std.sys.Clock.now() > at
         if !claude.is_empty() && (claude[0].ended || late) {
@@ -210,6 +227,7 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
             s.drop_asks(false, mut claude, "")
             if move (try claude.pop_linear()).ok() is .Some(old) { stop_child(move old) }
         }
+        if s.touched != 0 && now - s.touched > CALM_NS { s.touched = 0; rebuild(setup, mut s, mut jobs) }
         if s.stale && now > fresh_at { s.stale = false; fresh_at = now + FEED_NS; s.refresh(setup) }
         if closing { let _ = s.cut_off() }
         for (kind, body) in s.to_log { log.add(now_ms(), kind, body)? }
@@ -235,6 +253,11 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
 
 /// The person's words, after what Claude hasn't heard yet.
 fn with_news(mut s: State, words: str) -> str {
+    let last = ""
+    let did = ""
+    for (id, text) in s.handled { did.push(if id == last { "; then $text" } else { "${if did.is_empty() { "" } else { ". " }}In '$id' the person: $text" }); last = id.clone() }
+    s.handled.clear()
+    if !did.is_empty() { s.news.push("$did.") }
     if s.news.is_empty() { return words.clone() }
     let out = "[Since then: ${std.text.join(s.news, " ")}]\n$words"
     s.news.clear()
@@ -260,34 +283,57 @@ fn worker_gone(mut s: State, mut hand: Vec<Child>, mut shift: Shift) needs { std
     give_up(mut s, mut hand, mut shift, at, .Paused, "Its process ended unexpectedly. $why", "'$title' is paused, because Claude Code ended unexpectedly. $why")
 }
 
-fn answer(mut s: State, mut c: Child, call: Call, words: str, failed: bool) {
+fn answer(mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, call: Call, words: str, failed: bool) {
+    give(mut s, mut claude, mut hand, call, agents.tool_result(call.id, words, failed), failed)
+}
+
+/// Gives a call its answer, if the session that asked is still there.
+fn give(mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, call: Call, message: std.json.Value, failed: bool) {
     s.show(.StepEnded { failed })
-    c.write(agents.tool_reply(call.request, agents.tool_result(call.id, words, failed)))
+    let line = agents.tool_reply(call.request, message)
+    if call.hand == 0 { if !claude.is_empty() { claude[0].write(line) } }
+    else if call.hand == s.hand_no && !hand.is_empty() { hand[0].write(line) }
 }
 
 /// Starts building a panel. The reason when it can't.
-fn make(setup: Setup, mut s: State, mut jobs: Vec<Job>, id: str, title: str, source: str, call: Option<Call>) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn make(setup: Setup, mut s: State, mut jobs: Vec<Job>, id: str, title: str, source: str, folder: str, from: str, call: Option<Call>) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if setup.at.blood.is_empty() { return "Blood isn't installed on this computer, so panels can't be built." }
     if !good_id(id) { return "The id must be 1 to 40 lower case letters, digits or dashes." }
-    if source.trim().is_empty() { return "There is no source." }
+    if folder.is_empty() && source.trim().is_empty() { return "There is no source." }
     if s.desk.now.root.find(id) is .Some(old) && old.kind != "made" { return "'$id' is already a ${old.kind} panel. Use another id." }
+    if !(from.is_empty() || from == "log" || from == "changes" || from.starts_with("file:") || from.starts_with("state:")) { return "`from` can be state:ID, log, changes or file:PATH." }
+    let current = ""
+    for m in s.screen.made { if m.id == id { current = m.program.clone() } }
     try {
-        let (making, cmd) = prepare(setup.at, id, title, source, now_ms())?
+        let (making, cmd) = if folder.is_empty() { prepare(setup.at, id, title, source, current, now_ms())? } else { prepare_product(setup.at, id, title, folder, current, now_ms())? }
+        making.from = from.clone()
+        if !folder.is_empty() { s.set_mark(id, making.mark) }
         jobs.push_linear(Job { child: Child.start(cmd)?, kind: .Panel { making, call: call.clone() }, until: std.sys.Clock.now() + BUILD_NS, said: "" })
         ""
-    } catch { std.sys.IoError { path, kind } => "Could not write or build it: $path: $kind" }
+    } catch {
+        std.sys.IoError { path, kind } => "Could not write or build it: $path: $kind",
+        Unfit { why } => why.clone(),
+    }
 }
 
 /// A panel's build ended.
-fn built(mut s: State, mut claude: Vec<Child>, mut waits: Vec<Wait>, m: Making, call: Option<Call>, good: bool, said: str) needs { std.sys.Fs, std.sys.Clock } {
+fn built(mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, mut waits: Vec<Wait>, m: Making, call: Option<Call>, good: bool, said: str) needs { std.sys.Fs, std.sys.Clock } {
     let words = said.clone()
     let ok = good
     if ok { s.made(m) catch { std.sys.IoError { path, kind } => { ok = false; words = "$path: $kind" } } }
     if words.len() > 3000 { words = "${words[0..words.floor_char_boundary(3000)]}..." }
-    if !ok { s.to_shell.push(.Made(broken(s, m.id, "This panel could not be built."))) }
-    if call is .Some(waiting) && !claude.is_empty() {
+    if !ok {
+        let now = broken(s, m.id, "This panel could not be built.")
+        now.folder = m.folder.clone()
+        if !m.folder.is_empty() {
+            s.note_work("${m.folder} doesn't build yet.\n$words")
+            if !now.program.is_empty() { now.aside = "last version that builds" }
+        }
+        s.show(.Made(now))
+    }
+    if call is .Some(waiting) {
         if ok { waits.push(Wait { call: waiting.clone(), what: .Drawn(m.id.clone()), until: std.sys.Clock.now() + DRAW_NS }) }
-        else { answer(mut s, mut claude[0], waiting, "It did not build:\n$words", true) }
+        else { answer(mut s, mut claude, mut hand, waiting, "It did not build:\n$words", true) }
     }
 }
 
@@ -298,17 +344,17 @@ fn broken(s: State, id: str, why: str) -> protocol.Made {
 }
 
 /// Answers the call that waits for a panel to show itself.
-fn drawn(mut s: State, mut c: Child, mut waits: Vec<Wait>, id: str, why: str) {
+fn drawn(mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, mut waits: Vec<Wait>, id: str, why: str) {
     for i in 0..waits.len() {
         if waits[i].what is .Drawn(wanted) && wanted == id {
             let old = waits.remove(i) catch { NotFound { .. } => return }
-            answer(mut s, mut c, old.call, if why.is_empty() { "It is running in the window, which is at version ${s.desk.now.version}." } else { why.clone() }, !why.is_empty())
+            answer(mut s, mut claude, mut hand, old.call, if why.is_empty() { "It is running in the window, which is at version ${s.desk.now.version}." } else { why.clone() }, !why.is_empty())
             return
         }
     }
 }
 
-fn looked(mut s: State, mut c: Child, mut waits: Vec<Wait>, ok: bool, window: protocol.Area, area: Option<protocol.Area>) needs { std.sys.Fs } {
+fn looked(mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, mut waits: Vec<Wait>, ok: bool, window: protocol.Area, area: Option<protocol.Area>) needs { std.sys.Fs } {
     for i in 0..waits.len() {
         if waits[i].what is .Picture(wanted) {
             let id = wanted.clone()
@@ -317,17 +363,39 @@ fn looked(mut s: State, mut c: Child, mut waits: Vec<Wait>, ok: bool, window: pr
             let missing = !id.is_empty() && area is .None
             let png: Option<str> = if ok && !missing { picture_of(path, window, area) } else { .None }
             std.sys.Fs.remove(path) ?? ()
-            if png is .Some(data) {
-                s.show(.StepEnded { failed: false })
-                c.write(agents.tool_reply(old.call.request, agents.tool_picture(old.call.id, data)))
-            } else { answer(mut s, mut c, old.call, if missing { "There is no panel called '$id' in the window." } else { "The picture could not be taken." }, true) }
+            if png is .Some(data) { give(mut s, mut claude, mut hand, old.call, agents.tool_picture(old.call.id, data), false) }
+            else { answer(mut s, mut claude, mut hand, old.call, if missing { "There is no panel called '$id' in the window." } else { "The picture could not be taken." }, true) }
             return
         }
     }
 }
 
+/// Carries out a function for either session, now or once a build, a picture or a trial is there.
+fn serve(setup: Setup, mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, mut jobs: Vec<Job>, mut waits: Vec<Wait>, call: Call, name: str, arguments: std.json.Value) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let id = agents.text_of(arguments, "id")
+    let why = match name {
+        "panel_make" => make(setup, mut s, mut jobs, id, agents.text_of(arguments, "title"), agents.text_of(arguments, "source"), "", agents.text_of(arguments, "from"), .Some(call.clone())),
+        "product_show" => {
+            let folder = agents.text_of(arguments, "folder")
+            if folder.is_empty() { "Give the product's folder." } else { make(setup, mut s, mut jobs, id, agents.text_of(arguments, "title"), "", folder, "", .Some(call.clone())) }
+        },
+        "product_try" => start_trial(setup, mut s, mut jobs, call.clone(), arguments),
+        "look" => {
+            waits.push(Wait { call: call.clone(), what: .Picture(id.clone()), until: std.sys.Clock.now() + DRAW_NS })
+            s.to_shell.push(.Look { path: std.path.join_in(std.path.host_flavor(), s.at.local, "look.png"), id })
+            ""
+        },
+        _ => {
+            let (words, failed) = match s.call(name, arguments) { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
+            answer(mut s, mut claude, mut hand, call, words, failed)
+            ""
+        },
+    }
+    if !why.is_empty() { answer(mut s, mut claude, mut hand, call, why, true) }
+}
+
 /// Acts on one line from Claude Code.
-fn hear(setup: Setup, mut s: State, mut c: Child, mut hand: Vec<Child>, mut shift: Shift, mut jobs: Vec<Job>, mut waits: Vec<Wait>, text: str, mut stop_by: Option<u64>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn hear(setup: Setup, mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, mut shift: Shift, mut jobs: Vec<Job>, mut waits: Vec<Wait>, text: str, mut stop_by: Option<u64>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     match agents.read(text) {
         .Session(id) => if id != s.session { s.session = id.clone(); s.to_log.push(("session", id)) },
         .Partial(more) => {
@@ -342,30 +410,20 @@ fn hear(setup: Setup, mut s: State, mut c: Child, mut hand: Vec<Child>, mut shif
             stop_by = .None
             s.show(.Busy(false))
         },
-        .Unknown { request } => c.write(agents.refuse(request)),
-        .MayUse { request, tool, input } => may_use(setup, mut s, mut c, false, request, tool, input),
+        .Unknown { request } => claude[0].write(agents.refuse(request)),
+        .MayUse { request, tool, input } => may_use(setup, mut s, mut claude[0], false, request, tool, input),
         .Did { tool, target } => s.show(.StepStarted("$tool ${short(within(setup.root, target))}")),
         .Result { failed, .. } => if own_step(s) { s.show(.StepEnded { failed }) },
         .Used(_) => {},
         .Tool { request, message } => match agents.tool_step(.Talk, message) {
-            .Reply(answer) => c.write(agents.tool_reply(request, answer)),
+            .Reply(answer) => claude[0].write(agents.tool_reply(request, answer)),
             .Call { id, name, arguments } => {
                 s.show(.StepStarted(task_words(name, arguments)))
-                let call = Call { request: request.clone(), id: id.clone() }
-                if name == "panel_make" {
-                    let why = make(setup, mut s, mut jobs, agents.text_of(arguments, "id"), agents.text_of(arguments, "title"), agents.text_of(arguments, "source"), .Some(call.clone()))
-                    if !why.is_empty() { answer(mut s, mut c, call, why, true) }
-                    return
-                }
-                if name == "look" {
-                    let wanted = agents.text_of(arguments, "id")
-                    waits.push(Wait { call, what: .Picture(wanted.clone()), until: std.sys.Clock.now() + DRAW_NS })
-                    s.to_shell.push(.Look { path: std.path.join_in(std.path.host_flavor(), s.at.local, "look.png"), id: wanted })
-                    return
-                }
-                let result = if name.starts_with("task_") { task_call(mut s, mut hand, mut shift, mut jobs, name, arguments) } else { s.call(name, arguments) }
-                let (words, failed) = match result { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
-                answer(mut s, mut c, call, words, failed)
+                let call = Call { request: request.clone(), id: id.clone(), hand: 0 }
+                if name.starts_with("task_") {
+                    let (words, failed) = match task_call(mut s, mut hand, mut shift, mut jobs, name, arguments) { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
+                    answer(mut s, mut claude, mut hand, call, words, failed)
+                } else { serve(setup, mut s, mut claude, mut hand, mut jobs, mut waits, call, name, arguments) }
             },
         },
         .Other => {},
@@ -416,9 +474,10 @@ fn start() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Std
     let log = events.Log.open(std.path.join(local, "events.db"))?
     defer events.Log.close(move log)
     let at = Places {
-        panels: std.path.join(home, "panels"), local: local.clone(), kit: find_kit(here)
+        folder: folder.clone(), panels: std.path.join(home, "panels"), local: local.clone(), kit: find_kit(here)
         blood: std.sys.which("blood", .BinaryOnly) ?? ""
     }
+    share_kit(at)
     let setup = Setup { folder: folder.clone(), shell: std.path.join_in(std.path.host_flavor(), here, name), claude: find_claude(), at, root: whole(folder), plain_env: plain_env() }
     let s = State.new(std.path.join(home, "layouts"), setup.at, checkpoints.Saves { git: std.sys.which("git", .BinaryOnly) ?? "", folder: folder.clone() })
     for e in log.all()? { s.replay(e.kind, e.body) }

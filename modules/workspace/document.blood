@@ -14,7 +14,8 @@ pub struct Panel {
     pub kind: str
     pub title: str = ""
     pub text: str = ""
-    /// Where a text or made panel gets its words from while it is open: `log`, `changes` or `file:PATH`.
+    /// Where a text or made panel gets its words from while it is open: `log`, `changes`, `file:PATH`,
+    /// or for a made panel `state:ID`, the state of another one.
     pub from: str = ""
     pub points: u32 = 0
     pub part: u32 = 1
@@ -45,7 +46,7 @@ pub fn content_kinds() -> Vec<(str, str)> {
         ("conversation", "Messages and the box to type in. Exactly one always exists."),
         ("tasks", "What Claude is doing now and has done."),
         ("text", "Words you write in `text`. The person can only read them. With `from` it follows something live instead: `log` (what the worker does), `changes` (the diff of the current or last task) or `file:PATH`."),
-        ("made", "A panel written with panel_make, which has the same id. The person can type, draw or click in it."),
+        ("made", "A panel written with panel_make, which has the same id. The person can type, draw or click in it. Its `from` may also be `state:ID`: it then gets the state of that running program about ten times a second, as JSON."),
     ]
 }
 
@@ -96,4 +97,16 @@ pub fn Panel.take(mut p: Panel, id: str) -> Option<Panel> {
         if p.children[i].take(id) is .Some(hit) { return .Some(hit) }
     }
     .None
+}
+
+/// The panels that get their words from `from`.
+pub fn Document.panels_from(d: Document, from: str) -> Vec<Panel> {
+    let out: Vec<Panel> = []
+    following(d.root, from, mut out)
+    out
+}
+
+priv fn following(p: Panel, from: str, mut out: Vec<Panel>) {
+    if p.from == from { out.push(p.clone()) }
+    for c in p.children { following(c, from, mut out) }
 }

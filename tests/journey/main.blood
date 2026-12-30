@@ -45,6 +45,11 @@ fn idle(m: protocol.ToShell) -> bool { m is .Busy(on) && !on }
 
 fn last_text(s: protocol.Screen) -> str { if s.messages.is_empty() { "" } else { "${s.messages[s.messages.len() - 1].text.trim()}" } }
 
+fn game_of(s: protocol.Screen) -> protocol.Made {
+    for m in s.made { if m.id == "game" { return m.clone() } }
+    protocol.Made { id: "" }
+}
+
 /// One life of the window. Returns the line for the journal.
 fn act(life: u64, journal: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Wrong } {
     let p = Pipe { lines: panel.Lines.new(), waiting: [], screen: protocol.Screen { doc: workspace.Document.starting() }, partials: 0, journal: journal.clone() }
@@ -96,6 +101,25 @@ fn act(life: u64, journal: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sy
     p.tell(.Running("board"))
     p.until("the panel in the window") { _, m => idle(m) }?
     need(last_text(p.screen) == "Your whiteboard is ready." && p.screen.doc.root.find("board") is .Some(_), "the panel is in the window, not '${last_text(p.screen)}'")?
+    p.tell(.Say("Make me a game"))
+    p.until("the game in the window") { p, m => m is .Made(g) && g.id == "game" && !g.program.is_empty() }?
+    p.tell(.Running("game"))
+    p.tell(.Tune { id: "game", values: r#"{"spring":90.0,"damping":3.0,"power":6.0}"#, first: true })
+    p.until("the game being done") { p, _ => p.screen.work.list.len() == 2 && p.screen.work.list[1].phase is .Completed | .Paused | .Failed }?
+    need(p.screen.work.list[1].phase == .Completed, "the game passes its check: ${p.screen.work.list[1].note}")?
+    p.tell(.Handled { id: "game", text: "lifted the car 1.2 m and dropped it, it bounced 4 times", own: true })
+    p.tell(.Say("Too bouncy"))
+    p.until("softer springs in the running game") { _, m => m is .Tune { id, values } && id == "game" && values.contains("60") && values.contains("damping") }?
+    p.until("the end of that turn") { _, m => idle(m) }?
+    need(last_text(p.screen) == "Softer now." && game_of(p.screen).aside.contains("spring 60"), "Claude heard what the person did, and the trial is marked, not '${last_text(p.screen)}'")?
+    let before = game_of(p.screen).program
+    p.tell(.Say("Keep that"))
+    p.until("a version that doesn't build") { p, _ => game_of(p.screen).aside == "last version that builds" }?
+    need(game_of(p.screen).program == before, "the last good version goes on")?
+    p.until("the new version") { p, _ => game_of(p.screen).program != before }?
+    p.tell(.Tune { id: "game", values: r#"{"spring":60.0,"damping":3.0,"power":6.0}"#, first: true })
+    p.until("the softer game being done") { p, _ => p.screen.work.list[2].phase == .Completed }?
+    need(game_of(p.screen).aside.is_empty(), "nothing is only tried any more")?
     p.tell(.Say("Hello"))
     p.until("a reply after the restart") { _, m => idle(m) }?
     need(last_text(p.screen).starts_with("Hello."), "the same conversation continues, not '${last_text(p.screen)}'")?
@@ -143,7 +167,7 @@ fn drive(here: str, mode: str) -> bool needs { std.sys.Fs, std.sys.Process, std.
         let cmd = std.sys.command(program)
         cmd.args = [project.clone()]
         cmd.env = .Some(env.clone())
-        cmd.timeout_ns = 20_000_000_000
+        cmd.timeout_ns = 60_000_000_000
         let out = std.sys.Process.run(cmd) catch {
             std.sys.IoError { .. } => { std.sys.Stdio.write_out("Core got stuck waiting for: ${std.sys.Fs.read_text("$journal.step") ?? ""}\n")?; break },
             std.sys.Nonzero { .. } => { std.sys.Stdio.write_out("Core failed\n")?; break },

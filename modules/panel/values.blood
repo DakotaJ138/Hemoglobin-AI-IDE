@@ -1,0 +1,104 @@
+/// Reading and changing a program's state from outside, by its JSON.
+namespace panel
+
+/// The part of `v` at a path such as `wheels.0.force`.
+pub fn part_at(v: std.json.Value, path: str) -> Option<std.json.Value> {
+    let here = v.clone()
+    for step in path.split(".") {
+        let next: Option<std.json.Value> = if here.is_array() {
+            if here.at_view(std.num.parse_u64(step) ?? std.u64.MAX) is .Some(x) { .Some(x.to_owned()) } else { .None }
+        } else if here.get_view(step) is .Some(x) { .Some(x.to_owned()) } else { .None }
+        let .Some(found) = next else { return .None }
+        here = found
+    }
+    .Some(here)
+}
+
+/// The names of an object's fields, or nothing when it isn't one.
+fn names_of(v: std.json.Value) -> Option<Vec<str>> {
+    let .Object { keys, .. } = v else { return .None }
+    let out: Vec<str> = []
+    for i in 0..v.len() { out.push(keys[i].clone()) }
+    .Some(out)
+}
+
+/// `old` with the fields of `changes` put in. The reason when one doesn't exist or is of another kind.
+pub fn merged(old: std.json.Value, changes: std.json.Value) -> Result<std.json.Value, str> {
+    let .Some(asked) = names_of(changes) else { return .Err("Give an object with the values to change.") }
+    let .Some(names) = names_of(old) else { return .Err("There is nothing to change: its State has no `tune`.") }
+    for k in asked { if !names.contains(k) { return .Err("There is no '$k'. There are: ${std.text.join(names, ", ")}.") } }
+    let out = std.json.object()
+    for k in names {
+        let .Some(was) = old.get_view(k) else { continue }
+        let .Some(now) = changes.get_view(k) else { out.push(k, was.to_owned()); continue }
+        if was.is_object() && now.is_object() {
+            match merged(was.to_owned(), now.to_owned()) { .Ok(v) => out.push(k, v.clone()), .Err(why) => return .Err(why.clone()) }
+        } else if was.kind() == now.kind() { out.push(k, now.to_owned()) }
+        else { return .Err("'$k' is now ${was.encode()}, so ${now.encode()} doesn't fit.") }
+    }
+    .Ok(out.finish())
+}
+
+/// The state with this `tune`, for a state that has one.
+pub fn with_tune(state: str, tune: str) -> Result<str, str> {
+    let v = std.json.Value.parse(state) catch { std.json.Bad { .. } => return .Err("The state can't be read.") }
+    let changes = std.json.Value.parse(tune) catch { std.json.Bad { .. } => return .Err("The values can't be read.") }
+    let had: std.json.Value = if v.get_view("tune") is .Some(t) { t.to_owned() } else { .Null }
+    let now = match merged(had, changes) { .Ok(x) => x.clone(), .Err(why) => return .Err(why.clone()) }
+    let .Some(keys) = names_of(v) else { return .Err("The state isn't an object.") }
+    let out = std.json.object()
+    for k in keys { if k == "tune" { out.push(k, now.clone()) } else if v.get_view(k) is .Some(x) { out.push(k, x.to_owned()) } }
+    .Ok(out.finish().encode())
+}
+
+/// The state's `tune` as JSON, or empty.
+pub fn tune_of(state: str) -> str { member(state, "tune") { v => if v.is_object() { v.encode() } else { "" } } }
+
+/// What the program itself says the person did, or nothing when it has no `handled`.
+pub fn handled_in(state: str) -> Option<str> {
+    let v = std.json.Value.parse(state) catch { std.json.Bad { .. } => return .None }
+    if v.get_view("handled") is .Some(h) { h.as_str() } else { .None }
+}
+
+priv fn member(state: str, key: str, read: |std.json.Value| -> str) -> str {
+    let v = std.json.Value.parse(state) catch { std.json.Bad { .. } => return "" }
+    if v.get_view(key) is .Some(x) { read(x.to_owned()) } else { "" }
+}
+
+/// What lies on top at a point, in words, or empty.
+pub fn seen_at(marks: Vec<Mark>, x: f32, y: f32) -> str {
+    for i in 0..marks.len() {
+        match marks[marks.len() - 1 - i] {
+            .Words { x: left, y: top, w, size, text, .. } => if x >= left && x <= left + w && y >= top && y <= top + size * 1.4 * text.lines().len().to_f32() {
+                return "'${if text.len() > 60 { "${text[0..text.floor_char_boundary(60)]}..." } else { text.clone() }}'"
+            },
+            _ => {},
+        }
+    }
+    ""
+}
+
+fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    if a.as_f64() is .Some(x) && b.as_f64() is .Some(y) { return x == y }
+    a.encode() == b.encode()
+}
+
+/// The fields of `now` that differ from those in `base`.
+pub fn differing(now: std.json.Value, base: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    for k in names_of(now) ?? [] {
+        if now.get_view(k) is .Some(x) && !(base.get_view(k) is .Some(y) && same(x.to_owned(), y.to_owned())) { out.push(k, x.to_owned()) }
+    }
+    out.finish()
+}
+
+/// What is left of a trial once the source has changed from `before` to `base`: values the source
+/// has taken over, or now has an opinion of its own on, are no longer tried.
+pub fn still_tried(tried: std.json.Value, before: std.json.Value, base: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    for k in names_of(tried) ?? [] {
+        let (.Some(x), .Some(was), .Some(is_now)) = (tried.get_view(k), before.get_view(k), base.get_view(k)) else { continue }
+        if same(was.to_owned(), is_now.to_owned()) && !same(x.to_owned(), is_now.to_owned()) { out.push(k, x.to_owned()) }
+    }
+    out.finish()
+}

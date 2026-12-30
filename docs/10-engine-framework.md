@@ -2,6 +2,8 @@
 
 Every engine, from a 2D game to a CAD kernel, connects through **one protocol**. Claude learns one way to look at and change live things.
 
+**Built so far:** [products in the window](08-live-preview.md#what-is-built), which cover `get`, `set`, `step`, `observe`, `scene` and `interact` for programs written with Hemoglobin's kit. Separate engines are design.
+
 ## Built for an AI operator
 
 Existing engines were designed around a person at a screen. Ours are not. **An engine here is a set of functions with no interface of its own.**

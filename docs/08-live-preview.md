@@ -2,6 +2,26 @@
 
 Previews run in separate processes. A crash in the user's game cannot take down the conversation.
 
+## What is built
+
+**A product is a Blood package in a project folder**, such as `game/`, with a `State`, a `draw` and an `on`, like [panels made on request](06-dynamic-interface.md#panels-are-made-not-built-in). There is an example in [`examples/car`](../examples/car). Hemoglobin runs it in the window and gives Claude these functions:
+
+| Function | What it does |
+|---|---|
+| `product_show` | Builds the folder and runs it in the window. From then on it is built again whenever its files change |
+| `product_tune` | Gives the running program other values at once, without building |
+| `product_try` | Runs it without a window, much faster than real time, with several sets of values and scripted input, and returns lowest, highest, mean and samples of any part of its state |
+| `panel_read`, `look` | Its state as text, or a picture |
+
+- **Its state goes on in the new version.** Numbers that decide the feel live in a part called `tune`, and there the source wins.
+- **A version that doesn't build changes nothing.** The last good one goes on, and the title says so.
+- **Values that are only tried are marked** "not saved yet" until the source has them.
+- **What the person does reaches Claude in words**, with their next message. A product says it itself, such as "lifted the car 1.2 m and dropped it, it bounced 4 times"; otherwise Claude hears what was clicked or dragged.
+- **Any made panel can follow a product's state** about ten times a second, for a graph of forces or a readout of speed.
+- It can't use files, network or other programs. The compiler refuses it otherwise.
+
+**Not built:** a product running outside Hemoglobin as a program of its own, sound, images and 3D, touch and game controllers, time controls, a second window. The rest of this page is the design these come from.
+
 ## Use the fastest method that works
 
 | Level | Change | How | Expected feel | Status |

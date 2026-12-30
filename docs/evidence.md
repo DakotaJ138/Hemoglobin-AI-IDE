@@ -110,3 +110,15 @@ On Windows, killing Core during a task left no Claude Code, panel or window proc
 **Found and fixed there:** if Core was killed just after a worker started, Claude Code hadn't saved that session yet, and the task stopped without a reason. It now goes on in a new session with the same goal and files. The test itself could also hang by speaking during a turn.
 
 **Known:** on Linux, killing Core by force can leave an idle Claude Code process behind.
+
+## Phase 3 results
+
+Run on 30 December 2026 with the real Claude Code, the stand-in and the car in `examples/car`. No Claude account was used.
+
+| Check | Linux | Windows |
+|---|---|---|
+| A worker writes a game, shows it, measures two spring settings and passes its check | Passed | Not run yet |
+| "Too bouncy" after lifting the car: Claude hears "lifted the car 4.5 m and dropped it", and tries softer springs while it runs | Passed in a real window with simulated input | Not run yet |
+| A version that doesn't build leaves the last good one running; the next good one goes on from its state | Passed | Not run yet |
+| Time in the game runs like real time | 29 s in the game in 28.4 s, drawing on the processor | Not run yet |
+| A graph follows the force on the springs | Passed | Not run yet |

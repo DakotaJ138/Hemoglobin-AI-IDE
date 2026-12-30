@@ -5,38 +5,75 @@ namespace panel_run
 pub fn run<S: std.Json + std.Clone + std.Storable>(first: S, draw: |S, mut panel.Picture| -> (), on: |mut S, panel.Event| -> ()) -> u8 needs { std.sys.Stdio } {
     let s = first.clone()
     let kept = std.json.encode(s)
+    let own = panel.tune_of(kept)
+    let handled = panel.handled_in(kept)
     let lines = panel.Lines.new()
     let shown: Vec<panel.Mark> = []
     let room: Option<(f32, f32, panel.Colors)> = .None
+    let down: Option<(f32, f32, str)> = .None
+    let ticks: u64 = 0
     let buf = std.bytes.Bytes.new()
+    if !own.is_empty() { put(.Tune { values: own.clone(), first: true }) catch { _ => return 0 } }
     loop {
         buf.clear()
         let n = std.sys.Stdio.read_in(mut buf) ?? 0
         if n == 0 { return 0 }
         let settled = false
+        let look = false
+        let words = ""
         for text in lines.feed(buf.view_of()) {
             let message = std.json.decode<panel.ToPanel>(text) catch { std.json.Bad { .. } => continue }
             match move message {
-                .Room { w, h, colors } => room = .Some((w, h, colors.clone())),
-                // A state written by an older version of this panel may not fit any more.
-                .Kept(json) => if (try std.json.decode<S>(json)).ok() is .Some(old) { s = old; kept = json.clone() },
+                .Room { w, h, colors } => { room = .Some((w, h, colors.clone())); on(mut s, .Room { w, h }) },
+                // A state written by an older version of this program may not fit any more.
+                // What it is tuned to comes from the source.
+                .Kept(json) => {
+                    let whole = if own.is_empty() { json.clone() } else { match panel.with_tune(json, own) { .Ok(x) => x.clone(), .Err(_) => json.clone() } }
+                    if (try std.json.decode<S>(whole)).ok() is .Some(old) { s = old; kept = json.clone(); if handled is .Some(_) { handled = .Some(panel.handled_in(json) ?? "") } }
+                },
+                .Set(json) => {
+                    if panel.with_tune(std.json.encode(s), json) is .Ok(whole) && (try std.json.decode<S>(whole)).ok() is .Some(tuned) { s = tuned }
+                    put(.Tune { values: panel.tune_of(std.json.encode(s)), first: false }) catch { _ => return 0 }
+                },
+                .Save => settled = true,
+                .Try(t) => {
+                    let place = room.clone() ?? (800.0, 500.0, panel.Colors { accent: "#dc1f3a", surface: "#1a1c20", text: "#eceef2", muted: "#9a9ca0" })
+                    put(.Tried(tried(s, t, place, draw, on))) catch { _ => {} }
+                    return 0
+                },
                 .On(e) => {
-                    if !(e is .Drag { .. } | .Tick | .Fresh { .. }) { settled = true }
+                    if e is .Tick { ticks += 1; if ticks % 15 == 0 { look = true } }
+                    else if !(e is .Drag { .. } | .Fresh { .. }) { settled = true }
+                    if e is .Down { x, y } { down = .Some((x, y, panel.seen_at(shown, x, y))) }
+                    if e is .Up { x, y } && down.take() is .Some((from_x, from_y, what)) {
+                        let on_it = if what.is_empty() { "" } else { " on $what" }
+                        let far = std.f32.abs(x - from_x) + std.f32.abs(y - from_y) > 6.0
+                        words = if far { "dragged from ${from_x.round()}, ${from_y.round()}$on_it to ${x.round()}, ${y.round()}" } else { "clicked at ${x.round()}, ${y.round()}$on_it" }
+                    }
                     on(mut s, e)
                 },
             }
         }
-        let .Some((w, h, colors)) = room.clone() else { continue }
-        let p = panel.Picture { w, h, colors }
-        draw(s, mut p)
-        let keep = panel.same_start(shown, p.marks)
-        let rest: Vec<panel.Mark> = []
-        for m in p.marks[keep..p.marks.len()] { rest.push(m.clone()) }
-        std.sys.Stdio.write_out(panel.line_of(panel.FromPanel.Show { keep, marks: rest, again_ms: p.again_ms })) catch { _ => return 0 }
-        shown = p.marks.clone()
+        if handled is .Some(before) {
+            if settled || look {
+                let now = panel.handled_in(std.json.encode(s)) ?? ""
+                if now != before { handled = .Some(now.clone()); if !now.is_empty() { put(.Handled { text: now, own: true }) catch { _ => return 0 } } }
+            }
+        } else if !words.is_empty() { put(.Handled { text: words, own: false }) catch { _ => return 0 } }
+        if room.clone() is .Some((w, h, colors)) {
+            let p = panel.Picture { w, h, colors }
+            draw(s, mut p)
+            let keep = panel.same_start(shown, p.marks)
+            let rest: Vec<panel.Mark> = []
+            for m in p.marks[keep..p.marks.len()] { rest.push(m.clone()) }
+            put(.Show { keep, marks: rest, again_ms: p.again_ms }) catch { _ => return 0 }
+            shown = p.marks.clone()
+        }
         if settled {
             let now = std.json.encode(s)
-            if now != kept { std.sys.Stdio.write_out(panel.line_of(panel.FromPanel.Keep(now.clone()))) catch { _ => return 0 }; kept = now }
+            if now != kept { put(.Keep(now.clone())) catch { _ => return 0 }; kept = now }
         }
     }
 }
+
+fn put(m: panel.FromPanel) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(panel.line_of(m))? }

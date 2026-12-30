@@ -40,6 +40,10 @@ Worker, tasks, evidence, Stop, pause and redirect, checkpoints, permissions, cod
 `scene2d`, physics, metrics, force view, live values, knowledge records, input of images and files, installer.
 **Gate:** the [MVP demonstration](12-mvp.md) passes.
 
+**First half built on 30 December 2026** ([details](evidence.md#phase-3-results)): the product runs in the window, can be handled, is updated as it is built, can be tuned and measured. It uses [one simple way for every product](08-live-preview.md#what-is-built) instead of a separate `scene2d` engine. Metrics and force views are panels made on request.
+
+**Second half:** knowledge records, input of images and files, products as programs of their own, installer. A physics library comes when a product needs one.
+
 ## Phase 4: Daily use
 
 Use Hemoglobin to build Hemoglobin. Web preview, several workers in separate worktrees, full Blood tools, API-key route, stronger Windows isolation, Blood upgrade process proven once.

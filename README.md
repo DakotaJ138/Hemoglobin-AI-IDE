@@ -20,7 +20,7 @@ This folder is the design only. No application code exists yet.
 
 ## Try it
 
-Two parts work: a window where you talk to Claude and reshape the workspace by asking, and work on your project that you can stop, change and continue at any moment. You need [Blood](https://github.com/anomalyco/blood) 0.0.26, git, and Claude Code, signed in once with the `claude` command. In this folder, on Windows:
+Three parts work: a window where you talk to Claude and reshape the workspace by asking, work on your project that you can stop, change and continue at any moment, and the product itself, running in the window where you can handle it. You need [Blood](https://github.com/anomalyco/blood) 0.0.26, git, and Claude Code, signed in once with the `claude` command. In this folder, on Windows:
 
 ```
 blood build core.main -o target/app/hemoglobin.exe
@@ -32,9 +32,11 @@ On Linux, leave out `.exe`. Escape stops everything, Ctrl+Shift+Z undoes the las
 
 - "Give me a whiteboard" or "I want a place to type notes": Claude writes the panel, and it appears a few seconds later.
 - "Build me a program that ...": a worker starts on it while you go on talking. "Wait", "do it differently" and "carry on" work at any time.
+- "Make me a little game where a car drives over hills": it runs in the window and is updated as Claude works. Play it, grab things, then say how it feels: "too bouncy". Claude knows what you did.
+- "Show me the force on the wheels while I play": a live graph beside it.
 - "Show me what it is changing", "show me the log".
 
-Claude asks in a yellow bar before it does anything risky. Seeing the running product in the window is the [next phase](docs/13-roadmap.md).
+Claude asks in a yellow bar before it does anything risky. What comes next is in the [roadmap](docs/13-roadmap.md).
 
 Checks: `blood test`, then build `crash.main`, and `journey.main` as `hemoglobin-shell` beside `hemoglobin` and `standin` (from `standin.main`), and run them; `hemoglobin-shell interrupt` interrupts tasks 20 times. No account is used.
 

@@ -100,9 +100,10 @@ priv fn check_panel(p: Panel, shown: bool, mut ids: Set<str>, mut talks: u64) fa
         fail Refused { reason: "'${p.id}' is ${p.points} points. Use $MIN_POINTS to $MAX_POINTS, or 0 with a part." }
     }
     if p.part == 0 || p.part > 100 { fail Refused { reason: "'${p.id}' has part ${p.part}. Use 1 to 100." } }
-    if !(p.from.is_empty() || p.from == "log" || p.from == "changes" || p.from.starts_with("file:")) {
-        fail Refused { reason: "'${p.id}' has from '${p.from}'. Use log, changes or file:PATH." }
+    if !(p.from.is_empty() || p.from == "log" || p.from == "changes" || p.from.starts_with("file:") || p.from.starts_with("state:")) {
+        fail Refused { reason: "'${p.id}' has from '${p.from}'. Use log, changes, file:PATH or state:ID." }
     }
+    if p.from.starts_with("state:") && p.kind != "made" { fail Refused { reason: "Only a made panel can follow a state." } }
     let visible = shown && !p.hidden
     if p.kind == "conversation" {
         if !visible { fail Refused { reason: "The conversation can't be hidden." } }

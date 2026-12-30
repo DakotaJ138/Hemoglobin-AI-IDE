@@ -19,7 +19,7 @@ pub struct Step {
     pub failed: bool = false
 }
 
-/// A panel Claude wrote. The Shell runs `program` while the panel is in the window.
+/// A panel Claude wrote, or the product being built. The Shell runs `program` while the panel is in the window.
 @derive(std.Json, Eq, Show)
 pub struct Made {
     pub id: str
@@ -29,6 +29,10 @@ pub struct Made {
     pub state: str = ""
     /// Why it isn't running, for the person.
     pub trouble: str = ""
+    /// The project folder it is built from, for the product. Empty for a panel.
+    pub folder: str = ""
+    /// What the person should know about this running version, such as values that aren't in its source.
+    pub aside: str = ""
 }
 
 /// Something Claude may only do if the person allows it. The Shell draws it itself, outside the
@@ -95,6 +99,9 @@ pub enum ToShell {
     /// A question is answered or no longer needed.
     AskGone(u64)
     Feed(Feed)
+    /// Give a running program other values for its `tune`, as JSON.
+    Tune { id: str, values: str }
+    Aside { id: str, words: str }
     /// Save a picture of the window to `path`, for Claude. `id` is the panel to find in it, or empty.
     Look { path: str, id: str }
 }
@@ -114,6 +121,10 @@ pub enum ToCore {
     /// What a made panel wants kept.
     Kept { id: str, state: str }
     Broke { id: str, why: str }
+    /// The values a program runs with. `first` when they come from its source.
+    Tune { id: str, values: str, first: bool }
+    /// What the person did in a program. `own` when it says so itself.
+    Handled { id: str, text: str, own: bool }
     /// The picture is saved, or not. `window` is the size of all of it in points.
     Looked { ok: bool, window: Area, area: Option<Area> }
 }
@@ -142,7 +153,8 @@ pub fn Screen.take(mut s: Screen, message: ToShell) {
             for i in 0..s.feeds.len() { if s.feeds[i].from == f.from { s.feeds[i] = f.clone(); return } }
             s.feeds.push(f.clone())
         },
-        .Look { .. } => {},
+        .Aside { id, words } => for i in 0..s.made.len() { if s.made[i].id == id { s.made[i].aside = words.clone() } },
+        .Look { .. } | .Tune { .. } => {},
         .Busy(on) => { s.busy = on; if !on { s.partial = "" } },
     }
 }

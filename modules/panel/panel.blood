@@ -14,9 +14,14 @@ pub enum Event {
     Typed { text: str }
     /// Enter, Backspace, Delete, Tab, Left, Right, Up, Down, Home, End, or a shortcut such as ctrl+z.
     Key { name: str }
+    /// A key goes down, for games: Left, Right, Up, Down, Space, Enter, Tab, or a letter such as a. Comes once however long it is held.
+    Press { name: str }
+    Release { name: str }
     /// The live text this panel gets has changed, if it has a `from`.
     Fresh { text: str }
-    /// The time asked for with `Picture.again` has come.
+    /// The panel's size, at the start and whenever it changes.
+    Room { w: f32, h: f32 }
+    /// The time asked for with `Picture.again` has come. Every Tick stands for exactly that much time.
     Tick
 }
 
@@ -25,6 +30,8 @@ pub enum Event {
 pub enum Mark {
     /// `points` is x, y, x, y, ...
     Path { points: Vec<f32>, width: f32, color: str }
+    /// A filled outline; `points` is x, y, x, y, ...
+    Shape { points: Vec<f32>, color: str }
     Fill { x: f32, y: f32, w: f32, h: f32, color: str }
     Disc { x: f32, y: f32, r: f32, color: str }
     Words { x: f32, y: f32, w: f32, size: f32, color: str, text: str }
@@ -41,7 +48,27 @@ pub enum ToPanel {
     /// The state kept from last time, as JSON.
     Kept(str)
     On(Event)
+    /// Other values for the state's `tune`, as a JSON object with some of its fields.
+    Set(str)
+    /// Asks for the state now, if it changed.
+    Save
+    /// Asks for a trial run. The program ends after it.
+    Try(Trial)
 }
+
+/// Running a program without a window, to measure instead of look.
+@derive(std.Json, Eq, Show)
+pub struct Trial {
+    /// One run for each, starting alike: values for `tune`, as JSON.
+    pub runs: Vec<str>
+    pub ms: u32
+    /// Paths into the state, such as `car.y` or `wheels.0.force`.
+    pub watch: Vec<str>
+    pub events: Vec<Timed> = []
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Timed { pub at_ms: u32, pub event: Event }
 
 @derive(std.Json, Eq, Show)
 pub enum FromPanel {
@@ -49,6 +76,12 @@ pub enum FromPanel {
     Show { keep: u64, marks: Vec<Mark>, again_ms: u32 }
     /// The state as JSON, to keep.
     Keep(str)
+    /// The values of `tune` now. `first` when they come from the source.
+    Tune { values: str, first: bool }
+    /// What the person did, in words. `own` when the program says it itself in `handled`.
+    Handled { text: str, own: bool }
+    /// What a trial measured, for Claude.
+    Tried(str)
 }
 
 /// What `draw` draws on.
@@ -67,6 +100,11 @@ pub fn Picture.path(mut p: Picture, points: Vec<f32>, width: f32, color: str) {
 
 pub fn Picture.line(mut p: Picture, x1: f32, y1: f32, x2: f32, y2: f32, width: f32, color: str) {
     p.marks.push(.Path { points: [x1, y1, x2, y2], width, color: color.clone() })
+}
+
+/// A filled outline through all points, given as x, y, x, y, ... It may be hollow but not cross itself.
+pub fn Picture.shape(mut p: Picture, points: Vec<f32>, color: str) {
+    p.marks.push(.Shape { points: points.clone(), color: color.clone() })
 }
 
 pub fn Picture.fill(mut p: Picture, x: f32, y: f32, w: f32, h: f32, color: str) {

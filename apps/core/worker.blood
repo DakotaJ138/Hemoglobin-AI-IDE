@@ -102,6 +102,7 @@ fn start_next(setup: Setup, mut s: State, mut hand: Vec<Child>, mut shift: Shift
     }
     s.screen.work.list[at].limit = t.tokens + tasks.ALLOWANCE
     hand[0].write(agents.say(brief(t, fresh, changed)))
+    s.hand_no += 1
     shift = Shift { task: t.id }
     let _ = s.phase(at, .Active)
 }
@@ -175,6 +176,7 @@ fn State.go_back(mut s: State, id: str) needs { std.sys.Fs, std.sys.Process } {
     if id.is_empty() { return }
     let _ = s.saves.back(id) catch { checkpoints.Failed { reason } => { s.said(.Note, "The files could not be put back: $reason"); return } }
     s.stale = true
+    s.touched = 1
 }
 
 /// Pauses the running task for a reason of its own, not because someone asked.
@@ -197,7 +199,7 @@ fn State.note_work(mut s: State, line: str) {
 }
 
 /// Acts on one line from the worker.
-fn hear_worker(setup: Setup, mut s: State, mut hand: Vec<Child>, mut shift: Shift, mut jobs: Vec<Job>, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn hear_worker(setup: Setup, mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, mut shift: Shift, mut jobs: Vec<Job>, mut waits: Vec<Wait>, text: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     let .Some(at) = s.screen.work.find(shift.task) else { return }
     match agents.read(text) {
         .Session(id) => if s.screen.work.list[at].session != id { s.screen.work.list[at].session = id.clone(); s.save_task(at) },
@@ -216,7 +218,12 @@ fn hear_worker(setup: Setup, mut s: State, mut hand: Vec<Child>, mut shift: Shif
             s.note_work("$tool $target")
             s.show(.StepStarted("$tool ${short(within(setup.root, target))}"))
         },
-        .Result { text: gave, failed } => { s.note_work(gave); s.show(.StepEnded { failed }) },
+        .Result { text: gave, failed } => {
+            // Our own functions end their steps themselves.
+            if own_step(s) { s.show(.StepEnded { failed }) }
+            s.note_work(gave)
+            s.touched = std.sys.Clock.now()
+        },
         .MayUse { request, tool, input } => {
             if shift.halt is .Some(_) { hand[0].write(agents.deny(request, "The person stopped this.")); return }
             may_use(setup, mut s, mut hand[0], true, request, tool, input)
@@ -225,7 +232,13 @@ fn hear_worker(setup: Setup, mut s: State, mut hand: Vec<Child>, mut shift: Shif
         .Unknown { request } => hand[0].write(agents.refuse(request)),
         .Tool { request, message } => match agents.tool_step(.Work, message) {
             .Reply(answer) => hand[0].write(agents.tool_reply(request, answer)),
-            .Call { id, arguments, .. } => {
+            .Call { id, name, arguments } => {
+                if name != "task_report" {
+                    if shift.halt is .Some(_) { hand[0].write(agents.tool_reply(request, agents.tool_result(id, "The person stopped this.", true))); return }
+                    s.show(.StepStarted(task_words(name, arguments)))
+                    serve(setup, mut s, mut claude, mut hand, mut jobs, mut waits, Call { request: request.clone(), id: id.clone(), hand: s.hand_no }, name, arguments)
+                    return
+                }
                 if shift.halt is .None { shift.ready = .Some((agents.text_of(arguments, "state") == "ready", agents.text_of(arguments, "note"))) }
                 hand[0].write(agents.tool_reply(request, agents.tool_result(id, "Noted. End your turn now.", false)))
             },
@@ -476,7 +489,7 @@ fn newest_first(log: Vec<str>) -> str {
 const FEED_BYTES: u64 = 40_000
 
 fn find_feeds(p: workspace.Panel, mut out: Vec<str>) {
-    if !p.from.is_empty() && !p.hidden && !out.contains(p.from) { out.push(p.from.clone()) }
+    if !p.from.is_empty() && !p.from.starts_with("state:") && !p.hidden && !out.contains(p.from) { out.push(p.from.clone()) }
     for c in p.children { find_feeds(c, mut out) }
 }
 

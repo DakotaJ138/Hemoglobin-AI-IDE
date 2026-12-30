@@ -6,7 +6,7 @@ test "Claude reshapes, saves, undoes and loads, and a restart brings it all back
     provide { std.sys.Host } {
         let dir = std.r#test.TempDir.with_prefix("core")?
         defer std.r#test.TempDir.close_quiet(move dir)
-        let s = core.State.new(dir.join("layouts")?, core.Places { panels: dir.join("panels")?, local: dir.join("local")?, kit: "", blood: "" }, checkpoints.Saves { git: "", folder: "" })
+        let s = core.State.new(dir.join("layouts")?, core.Places { folder: "", panels: dir.join("panels")?, local: dir.join("local")?, kit: "", blood: "" }, checkpoints.Saves { git: "", folder: "" })
         s.said(.Person, "notes please")
         assert s.call("workspace_apply", args(r#"{"base":1,"why":"Notes","ops":[{"op":"add","index":0,"panel":{"id":"n","kind":"text","text":"x"}}]}"#)).is_ok()
         assert s.screen.doc.root.children[0].id == "n"
@@ -19,7 +19,7 @@ test "Claude reshapes, saves, undoes and loads, and a restart brings it all back
         assert s.call("workspace_apply", args(r#"{"base":1,"why":"old","ops":[{"op":"remove","id":"n"}]}"#)) is .Err(why) && why.contains("version")
         assert s.call("workspace_apply", args(r#"{"base":1}"#)) is .Err(why) && why.contains("not a valid change")
 
-        let again = core.State.new("", core.Places { panels: "", local: "", kit: "", blood: "" }, checkpoints.Saves { git: "", folder: "" })
+        let again = core.State.new("", core.Places { folder: "", panels: "", local: "", kit: "", blood: "" }, checkpoints.Saves { git: "", folder: "" })
         for (kind, body) in s.to_log { again.replay(kind, body) }
         assert again.screen.doc == s.screen.doc
         assert again.screen.messages == s.screen.messages

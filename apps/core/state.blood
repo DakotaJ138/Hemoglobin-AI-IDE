@@ -24,6 +24,15 @@ pub struct State {
     pub stale: bool = true
     /// Why a check could not even start.
     failed_start: str = ""
+    pub tunings: Vec<Tuning> = []
+    /// What the person did in running programs since their last words.
+    pub handled: Vec<(str, str)> = []
+    /// Which version of its files each product was last built from.
+    pub marks: Vec<(str, str)> = []
+    /// When files may have changed that products are built from, or 0.
+    pub touched: u64 = 0
+    /// Counts the worker's sessions, to know whose calls are whose.
+    pub hand_no: u64 = 0
     /// Lines for the Shell and events for the log, not written yet.
     pub to_shell: Vec<protocol.ToShell> = []
     pub to_log: Vec<(str, str)> = []
@@ -41,7 +50,10 @@ pub fn State.replay(mut s: State, kind: str, body: str) {
         "session" => s.session = body.clone(),
         "task" => if (try std.json.decode<tasks.Task>(body)).ok() is .Some(t) { s.screen.work.replay(t) },
         "allowed" => s.allowed.push(body.clone()),
-        "made" => if (try std.json.decode<MadeEvent>(body)).ok() is .Some(e) { s.screen.take(.Made(protocol.Made { id: e.id, program: e.program })) },
+        "made" => if (try std.json.decode<MadeEvent>(body)).ok() is .Some(e) {
+            if !e.folder.is_empty() { s.set_mark(e.id, e.mark) }
+            s.screen.take(.Made(protocol.Made { id: e.id, program: e.program, folder: e.folder }))
+        },
         "layout" => if (try std.json.decode<LayoutEvent>(body)).ok() is .Some(e) {
             if e.undo { let _ = s.desk.undo() } else { let _ = try s.desk.load(e.doc) }
             s.desk.now = e.doc.clone()

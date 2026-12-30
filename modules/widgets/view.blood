@@ -12,7 +12,7 @@ pub enum Msg {
     /// Typing paused, so a layout that was waiting may appear.
     Settle
     /// The person did something in a made panel.
-    Did { id: str, event: panel.Event }
+    Did { id: str, events: Vec<panel.Event> }
     /// A made panel drew itself anew, or something outside `State.screen` changed.
     Redraw
 }
@@ -126,7 +126,7 @@ fn panel(s: State, p: workspace.Panel, paint: Paint, w: f32, h: f32, mut v: ui.V
     let card = v.style(ui.Style { bg: .Some(paint.surface), radius: 10.0, pad: ui.Insets.all(CARD_PAD), clip_children: true })
     let head = v.style(ui.Style { color: .Some(paint.muted), font: ui.Font.sized(paint.size * 0.85, ui.FACE_SEMIBOLD) })
     v.col(p.id, ui.Box { style: card, w: .Fixed(w), h: .Fixed(h), gap: BESIDE_TITLE }) { mut v =>
-        if !p.title.is_empty() { v.text_box("title", p.title, .Fill, .Fixed(title_height(paint.size)), head) }
+        if !p.title.is_empty() { v.text_box("title", titled(s, p), .Fill, .Fixed(title_height(paint.size)), head) }
         match p.kind {
             "conversation" => conversation(s, paint, mut v),
             "tasks" => tasks(s, paint, mut v),
@@ -144,6 +144,12 @@ fn panel(s: State, p: workspace.Panel, paint: Paint, w: f32, h: f32, mut v: ui.V
             },
         }
     }
+}
+
+/// A panel's title, with what there is to know about its running version.
+fn titled(s: State, p: workspace.Panel) -> str {
+    for m in s.screen.made { if m.id == p.id && !m.aside.is_empty() { return "${p.title}, ${m.aside}" } }
+    p.title.clone()
 }
 
 /// Text in pieces of 40 lines.

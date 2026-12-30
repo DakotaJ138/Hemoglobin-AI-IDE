@@ -1,0 +1,67 @@
+/// Runs a program without a window and measures it, so that a change can be judged by numbers.
+namespace panel_run
+
+const MOST_TICKS: u64 = 20_000
+const SAMPLES: u64 = 12
+
+fn tried<S: std.Json + std.Clone + std.Storable>(start: S, t: panel.Trial, room: (f32, f32, panel.Colors), draw: |S, mut panel.Picture| -> (), on: |mut S, panel.Event| -> ()) -> str {
+    let out = ""
+    let left = MOST_TICKS
+    for i in 0..t.runs.len() {
+        let s = start.clone()
+        if t.runs[i] != "{}" {
+            match panel.with_tune(std.json.encode(s), t.runs[i]) {
+                .Err(why) => { out.push("Run ${i + 1}: $why\n"); continue },
+                .Ok(json) => if (try std.json.decode<S>(json)).ok() is .Some(x) { s = x } else { out.push("Run ${i + 1}: those values don't fit.\n"); continue },
+            }
+        }
+        out.push("Run ${i + 1} with ${t.runs[i]}:\n")
+        on(mut s, .Room { w: room.0, h: room.1 })
+        let series: Vec<Vec<f64>> = []
+        let last: Vec<str> = []
+        for _ in t.watch { series.push([]); last.push("") }
+        let at: u32 = 0
+        let done: u64 = 0
+        let every: u32 = 0
+        while at <= t.ms && left > 0 {
+            left -= 1
+            while done < t.events.len() && t.events[done].at_ms <= at { on(mut s, t.events[done].event); done += 1 }
+            let p = panel.Picture { w: room.0, h: room.1, colors: room.2.clone() }
+            draw(s, mut p)
+            every = p.again_ms
+            let v = std.json.Value.parse(std.json.encode(s)) catch { std.json.Bad { .. } => .Null }
+            for k in 0..t.watch.len() {
+                if panel.part_at(v, t.watch[k]) is .Some(x) {
+                    if x.as_f64() is .Some(n) { series[k].push(n) } else { last[k] = x.encode() }
+                }
+            }
+            if every == 0 {
+                // Nothing moves by itself: only what the person does counts.
+                if done >= t.events.len() { break }
+                at = t.events[done].at_ms
+                continue
+            }
+            on(mut s, .Tick)
+            at += every
+        }
+        if left == 0 { out.push("  (stopped early: too many steps)\n") }
+        for k in 0..t.watch.len() { out.push("  ${t.watch[k]}: ${if !last[k].is_empty() { "ends as ${last[k]}" } else if series[k].is_empty() { "isn't in the state" } else { measured(series[k], every) }}\n") }
+    }
+    out
+}
+
+fn measured(all: Vec<f64>, every: u32) -> str {
+    let (low, high) = (0u64, 0u64)
+    let sum: f64 = 0.0
+    for i in 0..all.len() {
+        if all[i] < all[low] { low = i }
+        if all[i] > all[high] { high = i }
+        sum += all[i]
+    }
+    let some: Vec<str> = []
+    let n = if all.len() < SAMPLES { all.len() } else { SAMPLES }
+    for i in 0..n { some.push(brief(all[if n < 2 { 0 } else { i * (all.len() - 1) / (n - 1) }])) }
+    "starts ${brief(all[0])}, lowest ${brief(all[low])} at ${low * every.to_u64()} ms, highest ${brief(all[high])} at ${high * every.to_u64()} ms, mean ${brief(sum / all.len().to_f64())}, ends ${brief(all[all.len() - 1])}; evenly spaced: ${std.text.join(some, " ")}"
+}
+
+fn brief(n: f64) -> str { "${(n * 1000.0).round() / 1000.0}" }

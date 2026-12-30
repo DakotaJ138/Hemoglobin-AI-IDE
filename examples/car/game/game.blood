@@ -1,0 +1,96 @@
+/// A car on springs over hills, seen from the side.
+namespace game
+
+@derive(std.Json)
+pub struct Tune {
+    /// N/kg per meter of travel.
+    pub spring: f32 = 90.0
+    /// Share of the speed lost per second.
+    pub damping: f32 = 3.0
+    /// Engine, m/s2.
+    pub power: f32 = 6.0
+}
+
+@derive(std.Json)
+pub struct State {
+    pub x: f32 = 0.0
+    pub going: f32 = 0.0
+    /// Height of the body in meters, and its speed.
+    pub y: f32 = 2.0
+    pub speed: f32 = 0.0
+    pub force: f32 = 0.0
+    pub gas: bool = false
+    pub held: bool = false
+    pub lifted: f32 = 0.0
+    /// Where height zero is in the panel, in points from its top.
+    pub level: f32 = 400.0
+    /// Seconds since the start.
+    pub time: f32 = 0.0
+    pub bounces: u32 = 0
+    pub handled: str = ""
+    pub tune: Tune = Tune {}
+}
+
+const SCALE: f32 = 60.0
+const REST: f32 = 1.0
+
+fn ground(x: f32) -> f32 { 0.6 * std.f32.sin(x * 0.7) + 0.3 * std.f32.sin(x * 1.9) }
+
+pub fn draw(s: State, mut p: panel.Picture) {
+    let level = s.level
+    let hill: Vec<f32> = [0.0, p.h]
+    for i in 0..41u64 {
+        let px = p.w * i.to_f32() / 40.0
+        hill.push(px)
+        hill.push(level - ground(s.x + (px - p.w / 2.0) / SCALE) * SCALE)
+    }
+    hill.push(p.w)
+    hill.push(p.h)
+    p.shape(hill, "#3f7d4a")
+    let body = level - s.y * SCALE
+    let sides: [f32; 2] = [-0.6, 0.6]
+    for side in sides {
+        let wx = p.w / 2.0 + side * SCALE
+        let wy = level - (ground(s.x + side) + 0.25) * SCALE
+        p.line(wx, body, wx, wy, 4.0, p.colors.muted)
+        p.disc(wx, wy, 15.0, "#22252b")
+    }
+    p.shape([p.w / 2.0 - 60.0, body, p.w / 2.0 - 30.0, body - 32.0, p.w / 2.0 + 25.0, body - 32.0, p.w / 2.0 + 62.0, body], p.colors.accent)
+    p.words(10.0, 10.0, p.w, 14.0, p.colors.text, "${(s.going * 3.6).round()} km/h, ${s.time.round()} s")
+    p.again(16)
+}
+
+pub fn on(mut s: State, e: panel.Event) {
+    match e {
+        .Tick => {
+            let dt: f32 = 0.016
+            s.time += dt
+            s.going += ((if s.gas { s.tune.power } else { 0.0 }) - s.going * 0.8) * dt
+            s.x += s.going * dt
+            if s.held { return }
+            let pressed = ground(s.x) + REST - s.y
+            s.force = if pressed > 0.0 { pressed * s.tune.spring - s.speed * s.tune.damping } else { 0.0 }
+            let before = s.speed
+            s.speed += (s.force - 9.8) * dt
+            s.y += s.speed * dt
+            if s.lifted > 0.0 {
+                if before < -0.3 && s.speed >= -0.3 { s.bounces += 1 }
+                if std.f32.abs(s.speed) < 0.05 && pressed > 0.0 {
+                    s.handled = "lifted the car ${(s.lifted * 10.0).round() / 10.0} m and dropped it, it bounced ${s.bounces} times"
+                    s.lifted = 0.0
+                }
+            }
+        },
+        .Room { h, .. } => s.level = h * 0.75,
+        .Press { name } => if name == "Right" || name == "d" { s.gas = true },
+        .Release { name } => if name == "Right" || name == "d" { s.gas = false },
+        .Down { .. } => { s.held = true; s.lifted = 0.01; s.bounces = 0; s.speed = 0.0 },
+        .Drag { y, .. } => if s.held {
+            s.y = (s.level - y) / SCALE
+            let up = s.y - ground(s.x) - REST
+            if up > s.lifted { s.lifted = up }
+        },
+        .Up { .. } => s.held = false,
+        _ => {},
+    }
+}

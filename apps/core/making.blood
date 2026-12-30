@@ -4,6 +4,8 @@ namespace core
 
 /// Where things are for one project.
 pub struct Places {
+    /// The project itself.
+    pub folder: str
     /// Claude's sources, kept with the project.
     pub panels: str
     /// Built programs and kept states, not shared.
@@ -16,10 +18,16 @@ pub struct Places {
 
 /// The body of a `made` event.
 @derive(std.Json)
-pub struct MadeEvent { pub id: str, pub program: str }
+pub struct MadeEvent {
+    pub id: str
+    pub program: str
+    /// For the product: its folder, and what tells this version of its files from others.
+    pub folder: str = ""
+    pub mark: str = ""
+}
 
 /// A panel being built.
-pub struct Making { pub id: str, pub title: str, pub source: str, pub program: str }
+pub struct Making { pub id: str, pub title: str, pub source: str, pub program: str, pub folder: str = "", pub mark: str = "", pub from: str = "" }
 
 const WORKSPACE: str = r#"Workspace { members: ["panel", "panel_run", "face", "start"] }"#
 const FACE: str = r#"Package { name: "face", caps: [], deps: [Dep { name: "panel", source: .Path { path: "../panel" } }] }"#
@@ -29,6 +37,13 @@ const START: str = r#"Package { name: "start", entry: "start.main", caps: [.Stdi
     Dep { name: "face", source: .Path { path: "../face" } }
 ] }"#
 const MAIN: str = "namespace start\n\npub fn main() -> u8 { provide { std.sys.Host } { panel_run.run(face.State {}, face.draw, face.on) } }\n"
+
+/// The product gets most of the window until someone asks for something else.
+const PRODUCT_PART: u32 = 5
+
+/// What the kit consists of.
+const PANEL_FILES: [str; 3] = ["package.blood", "panel.blood", "values.blood"]
+const RUN_FILES: [str; 3] = ["package.blood", "run.blood", "trial.blood"]
 
 /// Only names that make one plain folder.
 pub fn good_id(id: str) -> bool {
@@ -40,10 +55,10 @@ pub fn good_id(id: str) -> bool {
 }
 
 /// Writes the program around Claude's source and gives the command that builds it.
-pub fn prepare(at: Places, id: str, title: str, source: str, now: i64) -> (Making, std.sys.Command) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn prepare(at: Places, id: str, title: str, source: str, current: str, now: i64) -> (Making, std.sys.Command) needs { std.sys.Fs } fails { std.sys.IoError } {
     let flavor = std.path.host_flavor()
     let dir = std.path.join_in(flavor, std.path.join_in(flavor, at.local, "panels"), id)
-    for (package, files) in [("panel", ["package.blood", "panel.blood"]), ("panel_run", ["package.blood", "run.blood"])] {
+    for (package, files) in [("panel", PANEL_FILES), ("panel_run", RUN_FILES)] {
         let to = std.path.join_in(flavor, dir, package)
         std.sys.Fs.make_dir_all(to)?
         for file in files {
@@ -63,31 +78,49 @@ pub fn prepare(at: Places, id: str, title: str, source: str, now: i64) -> (Makin
     std.sys.write_text(std.path.join_in(flavor, face, "face.blood"), if source.starts_with("namespace face") { source.clone() } else { "namespace face\n$source" })?
     std.sys.write_text(std.path.join_in(flavor, start, "package.blood"), START)?
     std.sys.write_text(std.path.join_in(flavor, start, "start.blood"), MAIN)?
-    // A new name each time: Windows can't replace a program that is running.
-    let file = if std.os.target() is .Windows { "$id-$now.exe" } else { "$id-$now" }
-    let program = std.path.join_in(flavor, dir, file)
-    for old in std.sys.Fs.list(dir) ?? [] { if old.name.starts_with("$id-") { std.sys.Fs.remove(std.path.join_in(flavor, dir, old.name)) ?? () } }
-    let cmd = std.sys.command(at.blood)
-    cmd.args = ["build", "start.main", "-o", file]
-    cmd.cwd = dir
+    let (program, cmd) = build_in(at, dir, dir, id, current, now)
     (Making { id: id.clone(), title: title.clone(), source: source.clone(), program }, cmd)
 }
 
+/// The command that builds `start` in the workspace `dir`, and the program it makes in `out`.
+/// The program gets a new name each time, because Windows can't replace one that is running.
+fn build_in(at: Places, dir: str, out: str, id: str, current: str, now: i64) -> (str, std.sys.Command) needs { std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    let file = if std.os.target() is .Windows { "$id-$now.exe" } else { "$id-$now" }
+    // The current one stays, in case the new one doesn't build.
+    for old in std.sys.Fs.list(out) ?? [] {
+        let path = std.path.join_in(flavor, out, old.name)
+        if old.name.starts_with("$id-") && path != current { std.sys.Fs.remove(path) ?? () }
+    }
+    let cmd = std.sys.command(at.blood)
+    cmd.args = ["build", "start.main", "-o", if dir == out { file.clone() } else { "../$file" }]
+    cmd.cwd = dir.clone()
+    (std.path.join_in(flavor, out, file), cmd)
+}
+
 fn source_path(at: Places, id: str) -> str { std.path.join_in(std.path.host_flavor(), at.panels, "$id.blood") }
+
+fn folder_path(at: Places, id: str) -> str { std.path.join_in(std.path.host_flavor(), at.panels, "$id.folder") }
 
 fn state_path(at: Places, id: str) -> str { std.path.join_in(std.path.host_flavor(), at.local, "$id.state.json") }
 
 /// Puts a freshly built panel to use: keeps its source, and shows it if it isn't in the window yet.
 pub fn State.made(mut s: State, m: Making) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(s.at.panels)?
-    std.sys.write_text(source_path(s.at, m.id), m.source)?
+    if m.folder.is_empty() { std.sys.write_text(source_path(s.at, m.id), m.source)? }
+    else { std.sys.write_text(folder_path(s.at, m.id), m.folder)?; std.sys.Fs.remove(source_path(s.at, m.id)) ?? () }
     let state = ""
     for old in s.screen.made { if old.id == m.id { state = old.state.clone() } }
-    s.to_log.push(("made", std.json.encode(MadeEvent { id: m.id.clone(), program: m.program.clone() })))
-    s.show(.Made(protocol.Made { id: m.id.clone(), program: m.program.clone(), state }))
-    if s.desk.now.root.find(m.id) is .Some(_) { return }
-    let fresh = workspace.Panel { id: m.id.clone(), kind: "made", title: m.title.clone() }
-    let batch = workspace.Batch { base: s.desk.now.version, why: if m.title.is_empty() { m.id.clone() } else { m.title.clone() }, ops: [workspace.Op { op: "add", to: "root", index: .None, panel: .Some(fresh), title: .None, text: .None, from: .None, points: .None, part: .None, hidden: .None, kind: .None, look: .None }] }
+    s.to_log.push(("made", std.json.encode(MadeEvent { id: m.id.clone(), program: m.program.clone(), folder: m.folder.clone(), mark: m.mark.clone() })))
+    s.show(.Made(protocol.Made { id: m.id.clone(), program: m.program.clone(), state, folder: m.folder.clone() }))
+    if s.desk.now.root.find(m.id) is .Some(there) {
+        if m.from.is_empty() || there.from == m.from { return }
+        let batch = workspace.Batch { base: s.desk.now.version, why: "Following ${m.from}", ops: [workspace.Op { op: "set", id: m.id.clone(), index: .None, panel: .None, title: .None, text: .None, from: .Some(m.from.clone()), points: .None, part: .None, hidden: .None, kind: .None, look: .None }] }
+        if (try s.desk.apply(batch)) is .Ok(_) { s.show_layout(batch.why, false) }
+        return
+    }
+    let fresh = workspace.Panel { id: m.id.clone(), kind: "made", title: m.title.clone(), from: m.from.clone(), part: if m.folder.is_empty() { 1 } else { PRODUCT_PART } }
+    let batch = workspace.Batch { base: s.desk.now.version, why: if m.title.is_empty() { m.id.clone() } else { m.title.clone() }, ops: [workspace.Op { op: "add", to: "root", index: if m.folder.is_empty() { .None } else { .Some(0) }, panel: .Some(fresh), title: .None, text: .None, from: .None, points: .None, part: .None, hidden: .None, kind: .None, look: .None }] }
     if (try s.desk.apply(batch)) is .Ok(_) { s.show_layout(batch.why, false) }
 }
 
@@ -96,14 +129,16 @@ pub fn State.made(mut s: State, m: Making) needs { std.sys.Fs } fails { std.sys.
 pub fn State.find_made(mut s: State) -> Vec<str> needs { std.sys.Fs } {
     let missing: Vec<str> = []
     for entry in std.sys.Fs.list(s.at.panels) ?? [] {
-        if !entry.name.ends_with(".blood") { continue }
-        let id: str = "${entry.name[0..entry.name.len() - 6]}"
+        let product = entry.name.ends_with(".folder")
+        if !product && !entry.name.ends_with(".blood") { continue }
+        let id: str = "${entry.name[0..entry.name.len() - (if product { 7 } else { 6 })]}"
         if !good_id(id) { continue }
+        let folder: str = if product { "${(std.sys.Fs.read_text(folder_path(s.at, id)) ?? "").trim()}" } else { "" }
         let program = ""
         for m in s.screen.made { if m.id == id { program = m.program.clone() } }
         if program.is_empty() || !(std.sys.Fs.exists(program) ?? false) { program = ""; missing.push(id.clone()) }
         let state = std.sys.Fs.read_text(state_path(s.at, id)) ?? ""
-        s.screen.take(.Made(protocol.Made { id, program, state }))
+        s.screen.take(.Made(protocol.Made { id, program, state, folder }))
     }
     missing
 }
@@ -117,12 +152,14 @@ pub fn State.keep(mut s: State, id: str, state: str) needs { std.sys.Fs } {
 /// What Claude reads about a made panel.
 pub fn State.read_made(s: State, id: str) -> Result<str, str> needs { std.sys.Fs } {
     let source = if good_id(id) { std.sys.Fs.read_text(source_path(s.at, id)) ?? "" } else { "" }
-    if source.is_empty() { return .Err("No panel called '$id' was made.") }
+    let folder = ""
+    for m in s.screen.made { if m.id == id { folder = m.folder.clone() } }
+    if source.is_empty() && folder.is_empty() { return .Err("No panel called '$id' was made.") }
     let state = ""
     let trouble = ""
     for m in s.screen.made { if m.id == id { state = m.state.clone(); trouble = m.trouble.clone() } }
     if state.len() > 6000 { state = "${state[0..state.floor_char_boundary(6000)]}... (cut; use look to see it)" }
-    .Ok("State: ${if state.is_empty() { "nothing yet" } else { state }}\n${if trouble.is_empty() { "" } else { "Trouble: $trouble\n" }}Source:\n$source")
+    .Ok("State: ${if state.is_empty() { "nothing yet" } else { state }}\n${if trouble.is_empty() { "" } else { "Trouble: $trouble\n" }}Source:${if folder.is_empty() { "\n$source" } else { " the folder $folder" }}")
 }
 
 /// The picture at `path`, cut to `area` and made small enough to be cheap to look at, as base64 PNG.

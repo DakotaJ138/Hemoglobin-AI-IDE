@@ -4,6 +4,11 @@ namespace shell
 
 /// How long to wait for a panel's answer to something the person just did, so that a line follows the hand.
 const ANSWER_NS: u64 = 4_000_000
+/// How often a program that moves by itself is asked for its state: for a panel that follows it, and to keep.
+const FOLLOW_NS: u64 = 100_000_000
+const KEEP_NS: u64 = 2_000_000_000
+/// Time that is further behind than this is given up instead of caught up on.
+const BEHIND_NS: u64 = 100_000_000
 
 linear struct Panel {
     id: str
@@ -15,6 +20,11 @@ linear struct Panel {
     fed: str
     drawn: bool
     tick_at: u64
+    /// When its state was last asked for, and last sent to Core.
+    saved_at: u64
+    sent_at: u64
+    /// Whether Core has yet to hear of its newest state.
+    unsent: bool
 }
 
 fn stop_panel(move p: Panel) needs { std.sys.Process } {
@@ -37,6 +47,10 @@ fn run_panels(mut all: Vec<Panel>, mut s: widgets.State, room: (f32, f32)) -> bo
         let in_window = false
         for (id, _, _) in wanted { if id == all[i].id { in_window = true } }
         if stays && in_window { i += 1; continue }
+        // Its state goes on in the new program.
+        all[i].tell(.Save)
+        let _ = all[i].hear(mut s, 100_000_000)
+        all[i].send(mut s)
         if move (try all.swap_remove(i)).ok() is .Some(old) { stop_panel(move old) }
     }
     let colors = widgets.panel_colors(s.screen.doc.look)
@@ -48,12 +62,13 @@ fn run_panels(mut all: Vec<Panel>, mut s: widgets.State, room: (f32, f32)) -> bo
         for k in 0..all.len() { if all[k].id == id { at = k } }
         if at == all.len() {
             let io = std.sys.spawn_io(std.sys.command(m.program), std.sys.SpawnOptions.piped()) catch { e => { s.broke(id, "It could not start: $e"); continue } }
-            all.push_linear(Panel { id: id.clone(), program: m.program.clone(), io: move io, lines: panel.Lines.new(), room: .None, fed: "", drawn: false, tick_at: 0 })
-            let f = s.face(id)
-            s.faces[f].marks = []
+            all.push_linear(Panel { id: id.clone(), program: m.program.clone(), io: move io, lines: panel.Lines.new(), room: .None, fed: "", drawn: false, tick_at: 0, saved_at: s.now, sent_at: 0, unsent: false })
             if !m.state.is_empty() { all[at].tell(.Kept(m.state.clone())) }
         }
         if s.screen.doc.root.find(id) is .Some(p) && !p.from.is_empty() {
+            if p.from.starts_with("state:") {
+                for other in s.screen.made { if "state:${other.id}" == p.from && other.state != all[at].fed { all[at].tell(.On(.Fresh { text: other.state.clone() })); all[at].fed = other.state.clone() } }
+            }
             for f in s.screen.feeds { if f.from == p.from && f.text != all[at].fed { all[at].tell(.On(.Fresh { text: f.text.clone() })); all[at].fed = f.text.clone() } }
         }
         let now: panel.ToPanel = .Room { w, h, colors: colors.clone() }
@@ -64,14 +79,37 @@ fn run_panels(mut all: Vec<Panel>, mut s: widgets.State, room: (f32, f32)) -> bo
         for k in 0..all.len() { if all[k].id == id { all[k].tell(.On(event.clone())); asked.push(id.clone()) } }
     }
     s.did.clear()
+    for (id, values) in s.tunes {
+        for k in 0..all.len() { if all[k].id == id { all[k].tell(.Set(values.clone())) } }
+    }
+    s.tunes.clear()
     for k in 0..all.len() {
-        if all[k].tick_at != 0 && s.now >= all[k].tick_at { all[k].tick_at = 0; all[k].tell(.On(.Tick)) }
         if all[k].hear(mut s, if asked.contains(all[k].id) { ANSWER_NS } else { 1 }) { news = true }
+        // A slow window skips pictures, not steps.
+        for _ in 0..5u64 {
+            if all[k].tick_at == 0 || s.now < all[k].tick_at { break }
+            all[k].tell(.On(.Tick))
+            if !all[k].hear(mut s, ANSWER_NS) { all[k].tick_at = 0; break }
+            news = true
+        }
+        let moves = all[k].tick_at != 0
+        let followed = false
+        for a in s.screen.doc.panels_from("state:${all[k].id}") { if !a.hidden { followed = true } }
+        if moves && s.now - all[k].saved_at > (if followed { FOLLOW_NS } else { KEEP_NS }) { all[k].saved_at = s.now; all[k].tell(.Save) }
+        if all[k].unsent && (!moves || s.now - all[k].sent_at > KEEP_NS) { all[k].send(mut s) }
     }
     news
 }
 
 fn Panel.tell(mut p: Panel, m: panel.ToPanel) { p.io.write_all(std.bytes.of_str(panel.line_of(m)).view_of()) ?? () }
+
+/// Passes its newest state on to Core.
+fn Panel.send(mut p: Panel, mut s: widgets.State) {
+    if !p.unsent { return }
+    p.unsent = false
+    p.sent_at = s.now
+    for m in s.screen.made { if m.id == p.id { s.out.push(.Kept { id: p.id.clone(), state: m.state.clone() }) } }
+}
 
 /// Takes what the panel wrote. True when it drew.
 fn Panel.hear(mut p: Panel, mut s: widgets.State, wait: u64) -> bool {
@@ -94,14 +132,19 @@ fn Panel.hear(mut p: Panel, mut s: widgets.State, wait: u64) -> bool {
                 let f = s.face(p.id)
                 while s.faces[f].marks.len() > keep { let _ = try s.faces[f].marks.pop() }
                 for m in marks { s.faces[f].marks.push(m.clone()) }
-                p.tick_at = if again_ms > 0 { s.now + again_ms.to_u64() * 1_000_000 } else { 0 }
+                // Counted from when the last step was due, so that time in the program runs like time outside it.
+                let from = if p.tick_at != 0 && s.now >= p.tick_at && s.now - p.tick_at < BEHIND_NS { p.tick_at } else if p.tick_at > s.now { 0 } else { s.now }
+                if again_ms == 0 { p.tick_at = 0 } else if from != 0 { p.tick_at = from + again_ms.to_u64() * 1_000_000 }
                 if !p.drawn { p.drawn = true; s.out.push(.Running(p.id.clone())) }
                 drew = true
             },
             .Keep(state) => {
                 for i in 0..s.screen.made.len() { if s.screen.made[i].id == p.id { s.screen.made[i].state = state.clone() } }
-                s.out.push(.Kept { id: p.id.clone(), state: state.clone() })
+                p.unsent = true
             },
+            .Tune { values, first } => s.out.push(.Tune { id: p.id.clone(), values: values.clone(), first }),
+            .Handled { text, own } => s.out.push(.Handled { id: p.id.clone(), text: text.clone(), own }),
+            .Tried(_) => {},
         }
     }
     drew

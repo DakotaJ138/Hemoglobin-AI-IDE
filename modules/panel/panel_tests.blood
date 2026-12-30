@@ -15,3 +15,24 @@ test "only what changed in a picture is sent" {
     b[1] = .Disc { x: 3.0, y: 1.0, r: 1.0, color: "#ffffff" }
     assert panel.same_start(a, a) == 2 && panel.same_start(a, b) == 1 && panel.same_start([], b) == 0
 }
+
+test "values are changed by name, and only to what fits" {
+    let state = r#"{"car":{"y":2.5},"wheels":[{"force":7}],"tune":{"spring":10.5,"name":"a"}}"#
+    assert panel.with_tune(state, r#"{"spring":8}"#) is .Ok(now) && panel.tune_of(now) == r#"{"spring":8,"name":"a"}"# && now.contains("2.5")
+    assert panel.with_tune(state, r#"{"sprong":8}"#) is .Err(why) && why.contains("spring, name")
+    assert panel.with_tune(state, r#"{"spring":"soft"}"#) is .Err(_)
+    assert panel.with_tune("{}", r#"{"spring":8}"#) is .Err(_)
+    let v = std.json.Value.parse(state)?
+    assert panel.part_at(v, "wheels.0.force") is .Some(n) && n.as_f64() == .Some(7.0)
+    assert panel.part_at(v, "wheels.1.force") is .None
+}
+
+fn of(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+test "a tried value lasts until the source takes it over or changes it" {
+    let base = of(r#"{"spring":10,"drag":2,"mass":1}"#)
+    let tried = panel.differing(of(r#"{"spring":8.0,"drag":2.0,"mass":3}"#), base)
+    assert tried.encode() == r#"{"spring":8.0,"mass":3}"#
+    assert panel.still_tried(tried, base, of(r#"{"spring":8,"drag":5,"mass":1}"#)).encode() == r#"{"mass":3}"#
+    assert panel.still_tried(tried, base, of(r#"{"spring":9,"mass":1}"#)).encode() == r#"{"mass":3}"#
+}

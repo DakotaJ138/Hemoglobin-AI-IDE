@@ -1,0 +1,7 @@
+namespace game.game_tests
+
+test "it comes to rest on its springs" {
+    let s = game.State {}
+    for _ in 0..600u64 { game.on(mut s, .Tick) }
+    assert std.f32.abs(s.speed) < 0.05
+}
