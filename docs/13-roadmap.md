@@ -27,7 +27,7 @@ Small throwaway tests **on the actual Windows computer**.
 | Official compiler setup | Not done. LLVM is missing, so substitutes were used. Install it and repeat |
 | Preview swap, 1080p images, database crash | Not run |
 
-**Gate:** window and Claude tests must pass. If the window fails, choose a [fallback](01-feasibility.md#if-windows-fails-the-test) before continuing.
+**Gate:** window and Claude tests must pass. If the window fails, choose an [option that stays in Blood](01-feasibility.md#if-windows-problems-appear-later) before continuing.
 
 ## Phase 1: Talk and reshape
 
@@ -46,7 +46,7 @@ Worker, tasks, evidence, Stop, pause and redirect, checkpoints, permissions, cod
 
 ## Phase 4: Daily use
 
-Use Hemoglobin to build Hemoglobin. Web preview, several workers in separate worktrees, scripted and compiled tools, API-key route, stronger Windows isolation, Blood upgrade process proven once.
+Use Hemoglobin to build Hemoglobin. Web preview, several workers in separate worktrees, full Blood tools, API-key route, stronger Windows isolation, Blood upgrade process proven once.
 **Gate:** a week of real development inside it, without returning to another editor for basic needs.
 
 ## Phase 5: Voice and richer input

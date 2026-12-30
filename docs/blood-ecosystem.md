@@ -16,6 +16,24 @@ Three community "awesome-blood" lists together hold thousands of entries, though
 | [garnet](https://github.com/bherbruck/garnet) | Solid modeling with feature history and STEP export | Apache-2.0 | Linux or WSL build | `72a9c51` |
 | [blood-gltf](https://github.com/yusakman/blood-gltf) | Read glTF 3D files | MIT | Not stated | `7ec7794` |
 
+### How much of each is really Blood?
+
+Lines counted in each repository's source files, including tests, build tools and copied code. "Mostly" does not say whether the rest is needed at run time.
+
+| Project | Blood | Other code |
+|---|---|---|
+| blood-credentials | 1,604 | None |
+| blood-gltf | 1,464 | None |
+| Hemaform | 143,956 | 54 JavaScript, 481 shell. No C |
+| claude-agents-sdk-blood | 20,038 | Small Python and shell scripts. No C |
+| blood-physics | 20,102 | 574 C, 756 Python |
+| garnet | 84,573 | 783 C and headers; 17,822 Python; 1,608 JavaScript |
+| bbox3d | 51,845 | 11,704 C and headers |
+| SANG | 306,821 | 55,940 C and headers; 18,881 Objective-C |
+| bloodtype | 81,822 | 37,360 C and headers; 24,801 Objective-C |
+
+The first five fit the [Blood rule](03-technology-stack.md#the-blood-rule) best. For the others, find out what the C does before adopting them.
+
 ## Best to learn from
 
 | Project | Lesson | License |
@@ -36,7 +54,9 @@ Three community "awesome-blood" lists together hold thousands of entries, though
 | [en0ma/Blood](https://github.com/en0ma/Blood) (3D engine controlled from outside) | Its license grants no right to use or copy |
 | [BloodMesh](https://github.com/yadieldanger/bloodmesh) and [Blood-Sim](https://github.com/ajeet-krish/blood-sim) | No license file found, so no permission to reuse |
 
-## Outside Blood
+## Outside Blood, for reference only
+
+The [Blood rule](03-technology-stack.md#the-blood-rule) excludes these. They remain useful for comparing results and learning methods.
 
 | Project | Latest tag seen | License |
 |---|---|---|
@@ -48,6 +68,6 @@ Three community "awesome-blood" lists together hold thousands of entries, though
 
 ## In Blood's own repository
 
-Most useful: `ui` and its companions, `bsqlite`, `lua`, `pty`, `vt`, `mcp`, `jsonrpc`, `md`, `syntax`, `tree_sitter`, `diff`, `watch`, `svg`, `math`, `metrics`, `log`, and the programs `apps/bterm`, `apps/bgrep` and `blood lsp`.
+Most useful: `ui` and its companions, `bsqlite`, `pty`, `vt`, `mcp`, `jsonrpc`, `md`, `syntax`, `tree_sitter`, `diff`, `watch`, `svg`, `math`, `metrics`, `log`, and the programs `apps/bterm`, `apps/bgrep` and `blood lsp`.
 
 `gpu` is a compute library and simulator without a hardware driver, and `git` only reads. Their names suggest more than they provide.

@@ -1,6 +1,6 @@
 # Appendix A. Evidence
 
-Tests ran on 30 December 2026, first in a Linux x86-64 container and then on a Windows x64 laptop. Linux sources are in [`probes/`](probes/); they are test code, not application code.
+Tests ran on 30 December 2026, first in a Linux x86-64 container and then on a Windows x64 laptop. Linux sources are in [`probes/`](probes/); they are test code, not application code. The Python helpers there predate the rule that everything is written in Blood, and will be replaced with Blood versions.
 
 ## What was studied
 
@@ -19,7 +19,7 @@ Tests ran on 30 December 2026, first in a Linux x86-64 container and then on a W
 | 2 | Rearrange a JSON workspace in a running UI scene ([source](probes/workspace_swap.blood)) | Passed. Positions correct, state and Stop button kept | Simulated window |
 | 3 | Same, drawn to images ([source](probes/workspace_render.blood)) | Two correct images. 201 µs to decode and lay out, one run | Three panels, software GPU, excludes drawing |
 | 4 | Stream from a child process, stop it from another task ([source](probes/stop_process.blood)) | 18 chunks read, 7.5 ms from stop to finished, no leftover grandchild | One run |
-| 5 | Sandboxed Lua endless loop, in the same probe | Stopped at its step limit | Memory limits not tested |
+| 5 | Sandboxed Lua endless loop, in the same probe | Stopped at its step limit | Memory limits not tested. No longer part of the design |
 | 6 | Rebuild and load a changed library three times ([source](probes/hot_module.blood)) | 0.79 s, 0.14 s, 0.13 s. New behavior each time | Tiny module |
 | 7 | Same module for WebAssembly and Windows | WebAssembly file built. Windows intermediate code produced | Neither was run here |
 | 8 | Blood's own UI smoke example | Built in 11 s, correct image, one missing icon | Software GPU |

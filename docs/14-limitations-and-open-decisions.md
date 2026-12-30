@@ -11,7 +11,8 @@
 | Its ownership checker has gaps; cryptography is unaudited | Not a security argument | **Documented** |
 | Hot reload host option is missing on Windows | Swap processes | **Documented** |
 | `bsqlite` lacks some SQL and shares files poorly on Windows | One process owns the database | **Documented** |
-| No microphone, speech, CAD or 3D scene package in Blood itself | Integrate | Package list searched |
+| No microphone, speech, CAD or 3D scene package in Blood itself | Use community Blood packages or write our own | Package list searched |
+| Everything is written in Blood | Gaps are filled by us, so 3D, CAD, speech and simulation take longer than wrapping C++ libraries would | Owner's decision |
 | Community Blood projects are days or weeks old | Wrap and pin | **Documented** by their dates |
 | Claude Code's sandbox does not cover native Windows | Own layers | **Documented** |
 | Claude takes time and can be wrong | Honest progress, evidence, undo | General |
@@ -29,21 +30,26 @@ Answered on 30 December 2026.
 | 3 | May Claude Code be required? | Yes, at least its command line program |
 | 4 | May young community Blood packages be used? | Yes, after review, pinned and replaceable |
 | 5 | Open source or commercial? | Open source, under GPL-3.0 (the license file in the repository) |
+| 6 | Which language? | **Blood, for everything we write. Not negotiable.** Claude uses all of Blood's skills and documentation. See [the rule](03-technology-stack.md#the-blood-rule) |
 
 **What GPL-3.0 means here.** Anyone may use, change and sell Hemoglobin, but whoever distributes a changed version must share its source under the same license. MIT, ISC and Apache-2.0 packages can be included. GPL projects become usable if their license version is compatible with GPL-3.0. Claude Code stays a separate program that we run and do not include. Projects without a license remain off limits.
+
+### Still open for the owner
+
+**May a community Blood package contain C?** Recommendation: only where that C talks to Windows, the graphics card or sound, as in Blood's own `ui`, and each time with the owner's approval. A stricter answer is possible: the Claude adapter, credentials, glTF and `Hemaform` contain no C. It would rule out `SANG` and `bloodtype` as they stand, so 3D and voice would need new Blood code. Needed before Phase 3.
 
 ## Technical questions that testing will settle
 
 | # | Question | Leaning | Settled by |
 |---|---|---|---|
-| 6 | Is Blood's Windows UI stable enough? | Yes so far, from short runs | Remaining Phase 0 window checks |
-| 7 | Use the community Claude package, adapt it or write our own? | Adapt behind our interface | Phase 0 Claude test, code review |
-| 8 | Copy pixels, share textures or embed windows? | Structured scenes, then textures | Phase 0 image test |
-| 9 | Does a second Claude session justify its cost? | Yes | Phase 2: compare reply delay and spending with a single session |
-| 10 | Which physics package? | `blood-physics` for Windows CI; `bbox3d` if snapshots matter more | Phase 3 trial of both |
-| 11 | Restricted accounts, WSL2 or virtual machine for isolation? | Restricted accounts | Phase 4 |
-| 12 | Is one engine protocol enough for games and CAD? | Probably, with optional abilities | Phase 6, third engine |
-| 13 | Is text search enough for knowledge? | Yes at first | Real use in Phase 4 |
+| 7 | Is Blood's Windows UI stable enough? | Yes so far, from short runs | Remaining Phase 0 window checks |
+| 8 | Use the community Claude package, adapt it or write our own? | Adapt it in Blood, behind our interface | Phase 0 Claude test, code review |
+| 9 | Copy pixels, share textures or embed windows? | Structured scenes, then textures | Phase 0 image test |
+| 10 | Does a second Claude session justify its cost? | Yes | Phase 2: compare reply delay and spending with a single session |
+| 11 | Which physics package? | `blood-physics` for Windows CI; `bbox3d` if snapshots matter more | Phase 3 trial of both |
+| 12 | Restricted accounts, WSL2 or virtual machine for isolation? | Restricted accounts | Phase 4 |
+| 13 | Is one engine protocol enough for games and CAD? | Probably, with optional abilities | Phase 6, third engine |
+| 14 | Is text search enough for knowledge? | Yes at first | Real use in Phase 4 |
 
 ## Outside questions
 

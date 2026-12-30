@@ -4,9 +4,9 @@ Every engine, from a 2D game to a CAD kernel, connects through **one protocol**.
 
 ## Shape
 
-An engine is a separate program that Core starts, exchanging JSON messages over pipes. Any language can implement it. Large data such as images and meshes travels as files or shared memory, referenced by name.
+An engine is a separate program that Core starts, exchanging JSON messages over pipes. **Engines are written in Blood.** Large data such as images and meshes travels as files or shared memory, referenced by name.
 
-A crash stays contained, licenses stay separate, and engines in C++, Rust or Python work as well as Blood ones.
+A crash stays contained, and one engine can be replaced without touching the others. Because engines share a language with Hemoglobin and with user projects, Claude can read an engine, fix it and extend it, not merely operate it.
 
 ## Operations
 
@@ -62,18 +62,20 @@ Engines get no more access than their manifest states, and the user approves it 
 
 **None of these was run in this study.** Details come from their own docs, source and licenses.
 
-| Field | First candidate | Alternatives | Notes |
+| Field | First Blood candidate | Alternatives in Blood | Notes |
 |---|---|---|---|
 | 2D scenes and games | Our own `scene2d` | `bitey` | Small, and proves the protocol |
-| 2D and 3D rigid physics | `blood-physics` (MIT) | `bbox3d` (MIT), Box3D, Jolt | Has wheel joints with suspension, and Windows in its CI. It lacks snapshots, so we would rebuild state. `bbox3d` documents snapshots |
-| 3D games | `SANG` (MIT) | Godot through a plugin | Scenes are text files that a command can check and render without a window, which suits Claude |
-| CAD | `garnet` (Apache-2.0) | Manifold, Open CASCADE | Feature history and STEP export. Builds on Linux or WSL, so Windows needs work |
-| 3D assets | `blood-gltf` (MIT) | Blender by command line | |
-| Engineering simulation | Existing solvers, wrapped | OpenFOAM, CalculiX | Results need units, mesh details and a stated error. Claude must not present them as certified |
-| Web | The project's own dev server plus a browser | | Existing tools already hot-reload |
+| 2D and 3D rigid physics | `blood-physics` (MIT) | `bbox3d` (MIT) | Has wheel joints with suspension, and Windows in its CI. It lacks snapshots, so we would rebuild state. `bbox3d` documents snapshots |
+| 3D games | `SANG` (MIT) | Blood Engine by asde2 (MIT) | Scenes are text files that a command can check and render without a window, which suits Claude |
+| CAD | `garnet` (Apache-2.0) | `Hemaform` (GPL-3.0) | Feature history and STEP export. Builds on Linux or WSL, so Windows needs work |
+| 3D assets | `blood-gltf` (MIT) | | |
+| Engineering simulation | To be written | | No mature Blood solver found. The hardest field. Results need units and a stated error, and must not be presented as certified |
+| Web | Blood's `http` and web UI target | | Pages are shown by the system browser or WebView2 |
 | Desktop software | Blood `ui` test and screenshot tools | | |
-| Scientific plots | Native panels | Python | |
+| Scientific plots | Native panels | | |
 | Automation | Task runner | | Real devices always need approval |
+
+Mature C++ engines are deeper than these today, especially in CAD and simulation. Choosing Blood means those fields arrive later, and in return Claude can work on every layer.
 
 Hemoglobin's modeling panels for robotics, CAD or terrain are **tools** ([06](06-dynamic-interface.md#making-new-tools)) that speak to an engine. The engine holds the truth; the panel only displays it.
 

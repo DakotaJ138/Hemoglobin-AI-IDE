@@ -98,8 +98,12 @@ When no panel fits, Claude can make one. Use the simplest level that works:
 | Level | What it is | Example | Limits |
 |---|---|---|---|
 | 1. Composed | Existing widgets plus data bindings, in JSON | Sliders for spring stiffness beside a force chart | Safe by construction |
-| 2. Scripted | Level 1 plus sandboxed Lua | A tuner that sweeps values and marks the best | Step and memory limits; no file or network access; can act only through allowed operations |
-| 3. Compiled | A Blood program in its own process | A custom level editor | Goes through build, tests and permission like any other code |
+| 2. Live Blood tool | A small Blood program that receives data and returns widgets | A tuner that sweeps values and marks the best | Own process, with limits on time and memory. Blood's package permissions grant no file or network access by default. Acts only through allowed operations |
+| 3. Full Blood tool | A larger Blood program that draws its own content | A custom level editor | Goes through build, tests and permission like any other code |
+
+Tools at every level use the language Claude uses for the rest of the project, so a good tool can grow into an engine or a feature. Compiling makes level 2 slightly slower to appear than a script would be: 0.13 to 0.14 s to rebuild a tiny module on Linux, and longer for the first build.
+
+Blood's package permissions are a compile-time check, not a sandbox. The process limits in [11](11-security-and-permissions.md) still apply.
 
 Blood's `ui` draws in one process, so level 3 tools appear through the same route as previews.
 

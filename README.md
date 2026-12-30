@@ -18,6 +18,10 @@ This folder is the design only. No application code exists yet.
 4. **Previews and engines run in their own processes** and speak one protocol, so Claude can read and change live objects, not only source code. ([08](docs/08-live-preview.md), [10](docs/10-engine-framework.md))
 5. **Status comes from evidence.** A task is "completed" only when a recorded check passed. ([07](docs/07-async-conversation-and-execution.md#task-states))
 
+## The language rule
+
+**Hemoglobin is written in Blood.** This is fixed by the project owner. It covers the application, engines, tools, tests and build scripts. Blood is also the default language for what Claude builds with it, so the environment and its products share one language, one skill set and one body of knowledge. The [stack document](docs/03-technology-stack.md#the-blood-rule) says how this is enforced and lists every outside program we still rely on.
+
 ## Documents
 
 | # | Document | Answers |

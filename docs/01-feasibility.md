@@ -1,6 +1,6 @@
 # 01. Feasibility
 
-**Verdict: feasible as a staged project. Early Windows tests passed; some checks remain.** The core experience can be built from parts that exist. The broad vision (CAD, 3D, voice, many engines) is reachable through outside libraries, added one at a time.
+**Verdict: feasible as a staged project. Early Windows tests passed; some checks remain.** The core experience can be built from parts that exist. The broad vision (CAD, 3D, voice, many engines) is reachable through Blood packages, added one at a time.
 
 ## Requirement by requirement
 
@@ -12,8 +12,8 @@
 | User connects their own Claude account | Yes, with rules | **Documented**: allowed through unmodified Claude Code or an API key. We may not build our own Claude.ai login |
 | Native desktop UI in Blood | Yes; Windows needs longer testing | **Verified** on Linux (software GPU) and in a real window on Windows for short runs |
 | Fast rebuild for live preview | Yes for small modules | **Verified** on Linux: 0.13 to 0.14 s after the first build of a tiny module. Larger projects are an **Assumption** |
-| Runtime-made tools | Yes | **Verified** in part: sandboxed Lua stops a runaway script at its step limit |
-| Live 3D, game engines, physics, CAD | Yes, by integrating | Not in Blood's own packages. Community and C/C++ options exist, none run here |
+| Runtime-made tools, written in Blood | Yes | **Verified** in part: a small Blood module rebuilds in 0.13 to 0.14 s on Linux. Running it as a live panel is design |
+| Live 3D, game engines, physics, CAD | Yes, in stages | Not in Blood's own packages. Community Blood projects exist for each, none run here. Deep CAD and engineering simulation will take longest |
 | Voice, audio and video input | Later | No microphone or speech package in Blood itself. Community apps claim Windows dictation |
 | Strong sandbox on Windows | Partly | Claude Code's command sandbox does not support native Windows (**Documented**). We need our own layers |
 
@@ -28,13 +28,14 @@
 | Two Claude sessions cost too much | Medium | Medium | Budgets per task, visible spend, small conversation context |
 | Community packages are days old | High | Medium | Pin, review and wrap each one so it can be replaced |
 
-## If Windows fails the test
+## If Windows problems appear later
 
-In order of preference:
+Every option stays in Blood, in order of preference:
 
-1. **Report and pin.** Find the last Blood version whose Windows UI works. A community Windows browser, Artery, says it ships on Blood 0.0.23.
-2. **Run the core on Windows with a different window layer.** The workspace is data, so another renderer can draw it. Blood also has a web UI target.
-3. **Run Hemoglobin inside WSL2** with its Linux UI. Quickest to try, weakest for Windows previews.
+1. **Pin** the last Blood version whose Windows UI works.
+2. **Fix it in our own copy** of the Blood UI package, written in Blood, and report the bug. Blood takes no outside pull requests, so we would carry the fix.
+3. **Use Blood's web UI target** for the window. The workspace is data, so another Blood renderer can draw it.
+4. **Run the Linux version in WSL2.**
 
 ## What not to promise
 

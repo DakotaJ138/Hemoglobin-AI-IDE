@@ -42,7 +42,7 @@ An approval shows the exact command or change, why Claude wants it, what it affe
 
 | Stage | Protection | Status |
 |---|---|---|
-| MVP | Separate processes, Job Objects with memory and process limits, timeouts, cleaned environment, permission checks | Blood uses Job Objects to end children (**Documented**). We found no memory limit option in it, so limits need a small C layer |
+| MVP | Separate processes, Job Objects with memory and process limits, timeouts, cleaned environment, permission checks | Blood uses Job Objects to end children (**Documented**). We found no memory limit option in it, so we call the Windows functions for that from Blood. Untested |
 | Next | Restricted Windows accounts and tokens, with firewall rules, for generated programs | OpenAI described this approach for its own Windows agent; needs administrator rights once |
 | Option | Run workers in WSL2, where Claude Code's own command sandbox works | **Documented**. Awkward for Windows previews |
 | High risk | Disposable virtual machine | Later |

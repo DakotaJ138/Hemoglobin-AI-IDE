@@ -1,0 +1,1 @@
+Unmodified copy of `skills/blood` from https://github.com/anomalyco/blood at tag v0.0.26 (commit 5e39bf1df33b6f948a10ad29dc8060682bf0233d). MIT, see LICENSE. Replace it whole when upgrading Blood; do not edit.

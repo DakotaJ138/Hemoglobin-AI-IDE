@@ -40,6 +40,7 @@ These targets are our **choices**, not measurements. Adjust them after Phase 0.
 - Layout operations, undo, named layouts, two windows
 - Twelve [panel kinds](06-dynamic-interface.md#panel-kinds), and new tools at level 1 and simple level 2
 - `scene2d` engine with a physics package, live values, step and restart
+- Every part written in Blood, and the game too
 - Task states with evidence, pause, redirect, resume
 - Git checkpoints, knowledge records, search
 - Permissions, job limits, spending estimate

@@ -5,6 +5,7 @@ Hemoglobin-AI-IDE/
 ├── README.md
 ├── AGENTS.md                  Rules for Claude working on this repository
 ├── CLAUDE.md                  One line: @AGENTS.md
+├── .claude/skills/blood/      Blood's own skill, same version as the compiler
 ├── workspace.blood            Lists the packages below
 ├── package.lock               Exact dependency versions
 ├── apps/
@@ -22,7 +23,7 @@ Hemoglobin-AI-IDE/
 │   ├── runs/                  Builds, tests, commands
 │   ├── engine/                Engine protocol and host
 │   ├── knowledge/             Project records and search
-│   └── platform/              Windows, macOS and Linux C layers
+│   └── platform/              Windows, macOS and Linux system calls, in Blood
 ├── engines/
 │   ├── scene2d/               MVP engine
 │   └── ...                    One folder per engine
@@ -36,7 +37,7 @@ Hemoglobin-AI-IDE/
     └── blood/                 Blood source, pinned and never edited
 ```
 
-`package.blood` files sit inside each package. Only `pkg/platform` and engine folders may contain C.
+`package.blood` files sit inside each package. All source is Blood, including `tools/` and `tests/`. The only other files are data, documentation and assets.
 
 ## A user's project
 
@@ -83,4 +84,4 @@ Never automatic. On a branch:
 6. Run every check, including Windows.
 7. Record the result, then merge.
 
-The app itself should have one script, `tools/update-blood`, that does these steps and stops at the first failure.
+The project should have one Blood program, `tools/update-blood`, that does these steps and stops at the first failure.

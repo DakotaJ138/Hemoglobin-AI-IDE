@@ -23,7 +23,7 @@ Blood has a built-in hot reload system, but its host option works on Linux and m
 4. Start the new process hidden, restore the state, and wait for its first frame.
 5. Swap the panel. End the old process.
 
-This works for any language or engine. Loading a rebuilt library into a running program also worked on Linux (**Verified**) and is worth testing on Windows for large projects.
+This works for any engine. Loading a rebuilt library into a running program also worked on Linux (**Verified**) and is worth testing on Windows for large projects.
 
 ## Showing it in the workspace
 
