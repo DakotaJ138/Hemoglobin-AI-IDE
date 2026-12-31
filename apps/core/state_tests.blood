@@ -50,3 +50,24 @@ test "what is put on record is found, and files given come along" {
         assert s.call("knowledge_remove", args(r#"{"id":"reference-the-hill"}"#)).is_ok() && s.background().is_empty()
     }
 }
+
+test "a library with code from elsewhere, or without its papers, is not kept" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("library")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = core.Places { folder: dir.path().clone(), panels: "", local: "", kit: "", blood: "", shelf: dir.join("shelf")? }
+        let home = dir.join("packages/tiny")?
+        std.sys.Fs.make_dir_all(home)?
+        for (file, text) in [("package.blood", "Package { name: \"tiny\", version: \"0.1.0\" }"), ("tiny.blood", "namespace tiny"), ("tiny_tests.blood", "namespace tiny.tiny_tests"), ("GUIDE.md", "# tiny\n\nDoubles."), ("ORIGIN.md", "x"), ("PARITY.md", "x"), ("LICENSE", "x")] {
+            std.sys.write_text(std.path.join(home, file), text)?
+        }
+        assert core.faults(at, "tiny").is_empty()
+        // Not before its tests passed, and not when they ran on other files.
+        assert core.kept(at, "tiny", "", false, "") is .Err(_) && core.kept(at, "tiny", "old", true, "executed=1 passed=1") is .Err(_)
+        std.sys.write_text(std.path.join(home, "fast.c"), "int x;")?
+        std.sys.write_text(std.path.join(home, "package.blood"), "Package { name: \"tiny\", version: \"0.1.0\", ffi: Ffi {} }")?
+        std.sys.Fs.remove(std.path.join(home, "PARITY.md"))?
+        assert core.faults(at, "tiny").len() == 3
+        assert core.faults(at, "../x").len() == 1 && core.use_library(at, "../x") is .Err(_)
+    }
+}

@@ -33,6 +33,8 @@ enum JobKind {
     Trial { call: Call }
     /// Building a product as a program of its own.
     Export { call: Call, e: core.Export }
+    /// Testing a library before it goes on the shelf.
+    Keep { call: Call, name: str, mark: str }
 }
 
 /// A function call of Claude's that isn't answered yet.
@@ -210,6 +212,10 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.En
                     .Export { call, e } => {
                         if good && !e.locked && (try export_step(setup, mut jobs, call, Export { locked: true, ..e.clone() })).is_ok() { continue }
                         let (words, bad) = match exported(s, e, good, said) { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
+                        answer(mut s, mut claude, mut hand, call, words, bad)
+                    },
+                    .Keep { call, name, mark } => {
+                        let (words, bad) = match kept(setup.at, name, mark, good, said) { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
                         answer(mut s, mut claude, mut hand, call, words, bad)
                     },
                     .Trial { call } => {
@@ -421,6 +427,7 @@ fn serve(setup: Setup, mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child
             ""
         },
         "product_export" => start_export(setup, mut s, mut jobs, call.clone(), id),
+        "library_keep" => start_keeping(setup, mut jobs, call.clone(), agents.text_of(arguments, "name")),
         "product_try" => start_trial(setup, mut s, mut jobs, call.clone(), arguments),
         "look" => {
             waits.push(Wait { call: call.clone(), what: .Picture(id.clone()), until: std.sys.Clock.now() + DRAW_NS })
@@ -509,6 +516,20 @@ fn find_kit(here: str) -> str needs { std.sys.Fs } {
     if std.sys.Fs.exists(near) ?? false { near } else { std.path.join_in(flavor, here, "../../modules") }
 }
 
+/// The libraries that come with Hemoglobin, beside the kit or in the sources.
+fn find_shipped(here: str) -> str needs { std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    let near = std.path.join_in(flavor, here, "packages")
+    if std.sys.Fs.exists(near) ?? false { near } else { std.path.join_in(flavor, here, "../../packages") }
+}
+
+/// Where this person's libraries are kept, or empty.
+fn find_shelf() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("HEMOGLOBIN_LIBRARIES") is .Some(path) { return path.clone() }
+    let home = std.sys.Env.var(if std.os.target() is .Windows { "USERPROFILE" } else { "HOME" }) ?? ""
+    if home.is_empty() { "" } else { std.path.join_in(std.path.host_flavor(), home, ".hemoglobin/libraries") }
+}
+
 /// The folder from the root of the disk.
 fn whole(folder: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(folder) ?? folder.clone() }
 
@@ -524,7 +545,7 @@ fn start() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Std
     defer events.Log.close(move log)
     let at = Places {
         folder: folder.clone(), panels: std.path.join(home, "panels"), local: local.clone(), kit: find_kit(here)
-        blood: std.sys.which("blood", .BinaryOnly) ?? ""
+        blood: std.sys.which("blood", .BinaryOnly) ?? "", shelf: find_shelf(), shipped: find_shipped(here)
     }
     // Works for every project, whatever its own settings.
     std.sys.write_text(std.path.join(local, ".gitignore"), "*\n")?

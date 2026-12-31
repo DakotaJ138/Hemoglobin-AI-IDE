@@ -68,6 +68,7 @@ pub fn judge(folder: str, windows: bool, tool: str, target: str, allowed: Vec<st
             let kind = if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
             if allowed.contains(kind) { .Allow } else if always_asks(words) { .Ask { kind: "" } } else { .Ask { kind } }
         },
+        "WebSearch" | "WebFetch" => if allowed.contains(tool) { .Allow } else { .Ask { kind: tool.clone() } },
         _ => .Ask { kind: "" },
     }
 }

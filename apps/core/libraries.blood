@@ -1,0 +1,202 @@
+/// Libraries in Blood that every project can use: finding one, taking it into a project, and
+/// putting a new one on the shelf once it is all Blood and its tests pass.
+namespace core
+
+const TEST_NS: u64 = 600_000_000_000
+const MOST_LISTED: u64 = 40
+/// What a library has beside its code. The guide is for Claude, the others for people.
+const PAPERS: [str; 4] = ["GUIDE.md", "ORIGIN.md", "PARITY.md", "LICENSE"]
+/// Documents and recorded data; everything else in a library is Blood.
+const PLAIN: [str; 5] = [".blood", ".md", ".txt", ".json", ".csv"]
+
+/// A library and the folder that holds it.
+struct Shelved { name: str, version: str, about: str, root: str, place: str }
+
+fn value_in(manifest: str, key: str) -> str {
+    let after = manifest.split("$key: \"")
+    if after.len() > 1 { after[1].split("\"")[0].clone() } else { "" }
+}
+
+/// The first line of the guide that isn't a heading.
+fn about_of(guide: str) -> str {
+    for line in guide.lines() { if !line.trim().is_empty() && !line.starts_with("#") { return "${line.trim()}" } }
+    ""
+}
+
+fn read_in(root: str, path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(std.path.join_in(std.path.host_flavor(), root, path)) ?? "" }
+
+fn libraries_in(root: str, place: str) -> Vec<Shelved> needs { std.sys.Fs } {
+    let out: Vec<Shelved> = []
+    if root.is_empty() { return out }
+    for e in std.sys.Fs.list(root) ?? [] {
+        if !(e.kind is .Dir) || e.name.starts_with(".") { continue }
+        let manifest = read_in(root, "${e.name}/package.blood")
+        if manifest.is_empty() { continue }
+        out.push(Shelved { name: e.name.clone(), version: value_in(manifest, "version"), about: about_of(read_in(root, "${e.name}/GUIDE.md")), root: root.clone(), place: place.clone() })
+    }
+    out.sort_by_key() { l => l.name.clone() }
+    out
+}
+
+/// The project's own first, then the person's, then those that come with Hemoglobin.
+fn all_libraries(at: Places) -> Vec<Shelved> needs { std.sys.Fs } {
+    let out = libraries_in(std.path.join_in(std.path.host_flavor(), at.folder, "packages"), "in this project")
+    for (root, place) in [(at.shelf.clone(), "ready to take"), (at.shipped.clone(), "ready to take")] {
+        for l in libraries_in(root, place) {
+            let known = false
+            for o in out { if o.name == l.name { known = true } }
+            if !known { out.push(l.clone()) }
+        }
+    }
+    out
+}
+
+/// `library_find`.
+pub fn find_libraries(at: Places, words: str) -> str needs { std.sys.Fs } {
+    let lines: Vec<str> = []
+    let wanted: Vec<str> = []
+    for w in std.text.ascii_lower_str(words).split(" ") { if w.len() > 2 { wanted.push(w.clone()) } }
+    let every = all_libraries(at)
+    for strict in [true, false] {
+        for l in every {
+            let text = std.text.ascii_lower_str("${l.name} ${l.about}")
+            let fits = wanted.is_empty() || !strict
+            for w in wanted { if text.contains(w) { fits = true } }
+            if fits && lines.len() < MOST_LISTED { lines.push("- ${l.name} ${l.version} (${l.place}): ${l.about}") }
+        }
+        if !lines.is_empty() { return if strict { std.text.join(lines, "\n") } else { "None fits those words. There are:\n${std.text.join(lines, "\n")}" } }
+    }
+    "There are no libraries yet."
+}
+
+/// The other libraries a library stands on, which lie beside it.
+fn neighbours(manifest: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let pieces = manifest.split("path: \"../")
+    for i in 1..pieces.len() { out.push(pieces[i].split("\"")[0].clone()) }
+    out
+}
+
+/// Copies a library and what it stands on from `from` to `to`. Leaves alone what is there already.
+fn carry(at: Places, from: str, to: str, name: str, mut done: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, Unfit } {
+    if done.contains(name) { return }
+    if !plain_name(name) { fail Unfit { why: "'$name' isn't the name of a library." } }
+    done.push(name.clone())
+    let flavor = std.path.host_flavor()
+    let manifest = read_in(from, "$name/package.blood")
+    for other in neighbours(manifest) { carry(at, from, to, other, mut done)? }
+    if !read_in(to, "$name/package.blood").is_empty() { return }
+    if manifest.is_empty() { fail Unfit { why: "There is no library '$name'." } }
+    let parts: Vec<Part> = []
+    collect(Places { folder: from.clone(), ..at.clone() }, name, mut parts)?
+    put(to, parts)?
+}
+
+fn put(to: str, parts: Vec<Part>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let flavor = std.path.host_flavor()
+    for p in parts {
+        let path = std.path.join_in(flavor, to, p.path)
+        std.sys.Fs.make_dir_all(std.path.parent_in(flavor, path) ?? to)?
+        std.sys.Fs.write(path, p.bytes)?
+    }
+}
+
+fn plain_name(name: str) -> bool {
+    for c in name.chars() { if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') { return false } }
+    !name.is_empty() && name.len() <= 40
+}
+
+/// `library_use`: brings a library into the project and gives its guide.
+pub fn use_library(at: Places, name: str) -> Result<str, str> needs { std.sys.Fs } {
+    let flavor = std.path.host_flavor()
+    let own = std.path.join_in(flavor, at.folder, "packages")
+    let from = ""
+    for l in all_libraries(at) { if l.name == name { from = l.root.clone() } }
+    if from.is_empty() { return .Err("There is no library '$name'. library_find lists them.") }
+    if from != own {
+        try { carry(at, from, own, name, mut [])? } catch {
+            std.sys.IoError { path, kind } => return .Err("It couldn't be copied: $path: $kind"),
+            Unfit { why } => return .Err(why.clone()),
+        }
+    }
+    .Ok("It is in packages/$name. Use it with Dep { name: \"$name\", source: .Path { path: \"../packages/$name\" } }, the path being from your package's folder, and have \"packages/*\" among the members in workspace.blood.\n\n${read_in(own, "$name/GUIDE.md")}")
+}
+
+/// What keeps a folder from being a library that others can rely on.
+pub fn faults(at: Places, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if !plain_name(name) { return ["A library's name has lower case letters, digits and _."] }
+    let parts: Vec<Part> = []
+    collect(at, "packages/$name", mut parts) catch { Unfit { why } => return [why.clone()] }
+    let has: Vec<str> = []
+    let tests = false
+    for p in parts {
+        let file = "${p.path["packages/$name/".len()..p.path.len()]}"
+        has.push(file.clone())
+        let plain = file == "LICENSE"
+        for end in PLAIN { if file.ends_with(end) { plain = true } }
+        if !plain { out.push("$file is neither Blood nor a document nor data.") }
+        if file.ends_with("_tests.blood") { tests = true }
+    }
+    if !tests { out.push("It has no tests in a file ending in _tests.blood.") }
+    for paper in PAPERS { if !has.contains(paper.clone()) { out.push("$paper is missing.") } }
+    let manifest = read_in(at.folder, "packages/$name/package.blood")
+    if value_in(manifest, "name") != name { out.push("Its package name must be $name, like its folder.") }
+    if value_in(manifest, "version").is_empty() { out.push("package.blood has no version.") }
+    if manifest.contains("ffi") { out.push("package.blood asks for code from outside Blood (ffi).") }
+    for other in neighbours(manifest) { if read_in(at.shelf, "$other/package.blood").is_empty() && read_in(at.shipped, "$other/package.blood").is_empty() { out.push("It uses '$other', which must be kept first.") } }
+    if about_of(read_in(at.folder, "packages/$name/GUIDE.md")).is_empty() { out.push("GUIDE.md must begin with one line that says what it is for.") }
+    out
+}
+
+/// `library_keep`: tests the library; `kept` goes on from there. The reason when it can't.
+fn start_keeping(setup: Setup, mut jobs: Vec<Job>, call: Call, name: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let wrong = faults(setup.at, name)
+    if !wrong.is_empty() { return "Not yet:\n- ${std.text.join(wrong, "\n- ")}" }
+    if setup.at.blood.is_empty() || setup.at.shelf.is_empty() { return "There is no Blood, or no home folder to keep it in." }
+    let cmd = std.sys.command(setup.at.blood)
+    cmd.args = ["test", name.clone()]
+    cmd.cwd = setup.folder.clone()
+    cmd.env = .Some(setup.plain_env.clone())
+    let child = Child.start(cmd) catch { std.sys.IoError { path, kind } => return "Its tests could not start: $path: $kind" }
+    jobs.push_linear(Job { child: move child, kind: .Keep { call: call.clone(), name: name.clone(), mark: mark_in(setup.at, setup.at.folder, "packages/$name") }, until: std.sys.Clock.now() + TEST_NS, said: "" })
+    ""
+}
+
+fn mark_in(at: Places, root: str, folder: str) -> str needs { std.sys.Fs } {
+    let parts: Vec<Part> = []
+    collect(Places { folder: root.clone(), ..at.clone() }, folder, mut parts) catch { Unfit { .. } => return "" }
+    mark_of(parts)
+}
+
+/// The tests have ended: puts the library on the shelf when they passed.
+pub fn kept(at: Places, name: str, mark: str, good: bool, said: str) -> Result<str, str> needs { std.sys.Fs } {
+    if !good { return .Err("Its tests don't pass:\n${if said.len() > 3000 { "...${said[said.floor_char_boundary(said.len() - 3000)..said.len()]}" } else { said.clone() }}") }
+    if !said.contains("passed=") || said.contains("executed=0 ") { return .Err("No test ran.") }
+    if mark_in(at, at.folder, "packages/$name") != mark { return .Err("Its files changed while the tests ran. Keep it again.") }
+    let flavor = std.path.host_flavor()
+    let version = value_in(read_in(at.folder, "packages/$name/package.blood"), "version")
+    let parts: Vec<Part> = []
+    try {
+        collect(at, "packages/$name", mut parts)?
+        for i in 0..parts.len() { parts[i].path = "${parts[i].path["packages/".len()..parts[i].path.len()]}" }
+        let new = mark_of(parts)
+        for root in [at.shelf.clone(), at.shipped.clone()] {
+            let old = value_in(read_in(root, "$name/package.blood"), "version")
+            if old.is_empty() { continue }
+            if mark_in(at, root, name) == new { return .Ok("Version $version is on the shelf already.") }
+            if old == version { return .Err("Another version $version is on the shelf. Raise the version in package.blood, and say in PARITY.md what changed.") }
+        }
+        // The new one is whole before the old one goes.
+        let coming = std.path.join_in(flavor, at.shelf, ".coming")
+        std.sys.Fs.remove_tree(coming) ?? ()
+        put(coming, parts)?
+        let place = std.path.join_in(flavor, at.shelf, name)
+        std.sys.Fs.remove_tree(place) ?? ()
+        std.sys.Fs.rename(std.path.join_in(flavor, coming, name), place)?
+        .Ok("$name $version is on the shelf. Every project on this computer can take it with library_use.")
+    } catch {
+        std.sys.IoError { path, kind } => .Err("It couldn't be kept: $path: $kind"),
+        Unfit { why } => .Err(why.clone()),
+    }
+}

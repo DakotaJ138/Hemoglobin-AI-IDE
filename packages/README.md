@@ -4,11 +4,12 @@ Libraries written in Blood, one folder each, usable by any Blood program. When a
 
 ## Rewritten here
 
-None yet.
+| Library | Does the work of | State |
+|---|---|---|
+| [`polygon`](polygon/GUIDE.md) | Clipper2: combine, cut, grow and trace 2D shapes | [Tested on Linux](polygon/PARITY.md), Windows not yet |
 
 | Next | Purpose | State |
 |---|---|---|
-| `polygon` | Combine, cut and offset 2D shapes | Planned, pilot |
 | `graphics` | Direct3D 12 from Blood | Planned |
 | `sparse` | Large equation systems | Planned |
 | `solid` | Cut and join 3D meshes | Planned |

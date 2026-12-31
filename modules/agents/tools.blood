@@ -56,6 +56,18 @@ priv fn save_input() -> str {
 priv const SAVE: str = "Put something on record in the project's files, for every later session. These files are shared with the project, so never passwords or private matters."
 priv const FIND_INPUT: str = r#"{"type":"object","required":["words"],"properties":{"words":{"type":"string","description":"A record's id, or a few words."}}}"#
 priv const FIND: str = "Search what is on record and what was said earlier."
+priv const LIBRARY_FIND_INPUT: str = r#"{"type":"object","properties":{"words":{"type":"string","description":"What it should do. All of them if left out."}}}"#
+priv const LIBRARY_INPUT: str = r#"{"type":"object","required":["name"],"properties":{"name":{"type":"string"}}}"#
+priv const LIBRARY_FIND: str = "Libraries in Blood that this project can use, beyond Blood's own std and pkg."
+priv const LIBRARY_KEEP: str = """
+Finish a library you built in packages/NAME: its files are looked over, its tests run, and then every project on this computer can use it.
+How to build one:
+- It gives what a known library in another language gives, written new in Blood. Name that library and its license, and follow it where it is proven. Only the functions an AI needs to compute and develop: no viewers, editors, dialogs or bindings.
+- No code in another language, no ffi and no outside programs. `caps: []` unless it must reach files or the network.
+- Write the tests first, in NAME_tests.blood: known answers from the original's published tests or from mathematics, not from your own output. Then the code, a part at a time. Include awkward input: empty, touching, enormous, not a number.
+- package.blood with name and version; GUIDE.md for Claude, first one line on what it is for, then each function with a short example, units and limits; ORIGIN.md with the original's name, version, license and authors, and what was taken from it; PARITY.md with what matches it, what is missing, and the error of numeric results; LICENSE, the original's if you followed its source.
+Simulation results are never called certified.
+"""
 priv const WHY_INPUT: str = r#"{"type":"object","required":["why"],"properties":{"why":{"type":"string","description":"What to choose, such as 'Your sketch of the hill'."}}}"#
 
 /// How to write a panel, for a model that has seen little Blood.
@@ -119,6 +131,9 @@ priv fn work_tools() -> Vec<(str, str, str)> {
         ("look", "A picture of the running product or the window, to see what the person sees.", LOOK_INPUT),
         ("knowledge_save", SAVE, save_input()),
         ("knowledge_find", FIND, FIND_INPUT),
+        ("library_find", LIBRARY_FIND, LIBRARY_FIND_INPUT),
+        ("library_use", "Bring a library into the project's packages folder and read its guide.", LIBRARY_INPUT),
+        ("library_keep", LIBRARY_KEEP, LIBRARY_INPUT),
         ("task_report", "Say that the task is ready to be checked, or that you are stuck. End your turn after it.", REPORT_INPUT),
     ]
 }
@@ -139,6 +154,7 @@ priv fn tool_list() -> Vec<(str, str, str)> {
         ("knowledge_save", SAVE, save_input()),
         ("knowledge_find", FIND, FIND_INPUT),
         ("knowledge_remove", "Take a record away for good, when it is wrong or the person wants that.", ID_INPUT),
+        ("library_find", LIBRARY_FIND, LIBRARY_FIND_INPUT),
         ("ask_file", "Open a window where the person chooses a file for you, when they mention one you don't have. They can also paste pictures and files into the message box.", WHY_INPUT),
         ("workspace_undo", "Go back one change.", NO_INPUT),
         ("layout_save", "Save the current layout under a name.", NAME_INPUT),

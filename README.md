@@ -36,6 +36,7 @@ On Linux, leave out `.exe`. Escape stops everything, Ctrl+Shift+Z undoes the las
 - "Show me the force on the wheels while I play": a live graph beside it.
 - "Remember that I like soft suspension": it is written down in the project and known in every later conversation.
 - Paste a screenshot or a file into the message box with Ctrl+V: it goes with your next message.
+- "Build a library that does what Clipper does": Claude writes it in Blood, tests it, and every later project can use it.
 - "Give me the program": the product becomes a file in `build/` that runs without Hemoglobin. It still needs whatever Blood's window library needs on that computer.
 - "Show me what it is changing", "show me the log".
 

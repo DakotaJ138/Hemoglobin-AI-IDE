@@ -13,6 +13,8 @@ pub fn State.call(mut s: State, name: str, arguments: std.json.Value) -> Result<
         },
         "workspace_undo" => if s.undo() { .Ok("Undone. The workspace is at version ${s.desk.now.version}.") } else { .Err("There is nothing to undo.") },
         "panel_read" => s.read_made(agents.text_of(arguments, "id")),
+        "library_find" => .Ok(find_libraries(s.at, agents.text_of(arguments, "words"))),
+        "library_use" => use_library(s.at, agents.text_of(arguments, "name")),
         "knowledge_find" => s.recall(agents.text_of(arguments, "words")),
         "knowledge_remove" => {
             let id = agents.text_of(arguments, "id")
@@ -87,6 +89,9 @@ pub fn task_words(name: str, arguments: std.json.Value) -> str {
         "knowledge_save" => "Remembering ${agents.text_of(arguments, "title")}",
         "knowledge_find" => "Looking for ${agents.text_of(arguments, "words")}",
         "knowledge_remove" => "Forgetting ${agents.text_of(arguments, "id")}",
+        "library_find" => "Looking for a library",
+        "library_use" => "Taking the library ${agents.text_of(arguments, "name")}",
+        "library_keep" => "Testing the library ${agents.text_of(arguments, "name")}",
         "ask_file" => "Asking you for a file",
         "panel_read" => "Reading ${agents.text_of(arguments, "id")}",
         "look" => "Looking at the window",

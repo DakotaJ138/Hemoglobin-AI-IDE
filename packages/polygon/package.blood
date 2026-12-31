@@ -1,0 +1,8 @@
+/// Combines, cuts, grows and traces flat shapes.
+Package {
+    name: "polygon"
+    version: "0.1.0"
+    caps: []
+    // To read the recorded cases.
+    test_caps: [.Fs]
+}

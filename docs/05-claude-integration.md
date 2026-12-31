@@ -74,7 +74,7 @@ Tools run inside Core and travel over the same pipe, so no local server or port 
 
 File editing, search and commands use Claude Code's own tools, filtered by our [policy](11-security-and-permissions.md). Avoid blanket pre-approval: a tool allowed in advance skips the permission question.
 
-**Built so far:** the workspace, panel and task functions for the conversation; `product_show`, `product_tune`, `product_try` and `product_export`; `knowledge_save`, `knowledge_find` and `knowledge_remove`; `ask_file`, which opens a file picker for the user; and `task_report` for the worker. Builds and tests run as ordinary commands of the worker, and checkpoints are made by Core itself, so neither needs a function.
+**Built so far:** the workspace, panel and task functions for the conversation; `product_show`, `product_tune`, `product_try` and `product_export`; `knowledge_save`, `knowledge_find` and `knowledge_remove`; `ask_file`, which opens a file picker for the user; `library_find`, `library_use` and `library_keep` for [libraries in Blood](15-blood-libraries.md#hemoglobin-builds-them-itself); and `task_report` for the worker. Builds and tests run as ordinary commands of the worker, and checkpoints are made by Core itself, so neither needs a function.
 
 Keep the list small. Engines do not add tools of their own; Claude discovers their objects with `engine_describe`.
 

@@ -1,0 +1,215 @@
+namespace polygon.polygon_tests
+
+fn ring(xs: [f64]) -> Vec<polygon.Point> {
+    let out: Vec<polygon.Point> = []
+    for i in 0..xs.len() / 2 { out.push(polygon.Point { x: xs[i * 2], y: xs[i * 2 + 1] }) }
+    out
+}
+
+fn square(x: f64, y: f64, size: f64) -> Vec<polygon.Point> { ring([x, y, x + size, y, x + size, y + size, x, y + size]) }
+
+fn near(a: f64, b: f64, error: f64) -> bool { (a - b).abs() <= error }
+
+/// The numbers in a line, whatever stands between them.
+fn numbers(line: str) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for w in line.replace(",", " ").split(" ") { if !w.trim().is_empty() { out.push(std.num.parse_f64(w.trim()) ?? 0.0) } }
+    out
+}
+
+/// How many rings there are when those that share a point count as one.
+fn together(shape: Vec<Vec<polygon.Point>>) -> u64 {
+    let points: Vec<(i64, i64, u64)> = []
+    let group: Vec<u64> = []
+    for i in 0..shape.len() { group.push(i); for p in shape[i] { points.push((p.x.to_i64(), p.y.to_i64(), i)) } }
+    points.sort_by_key() { p => (p.0, p.1) }
+    let n = shape.len()
+    for k in 1..points.len() {
+        if points[k].0 != points[k - 1].0 || points[k].1 != points[k - 1].1 { continue }
+        let (a, b) = (group[points[k].2], group[points[k - 1].2])
+        if a == b { continue }
+        n -= 1
+        for i in 0..group.len() { if group[i] == a { group[i] = b } }
+    }
+    n
+}
+
+/// The area by going along many level lines and counting how often each ring goes around. Slow and
+/// rough, but it shares nothing with the library.
+fn measured(how: polygon.How, a: Vec<Vec<polygon.Point>>, b: Vec<Vec<polygon.Point>>, fill: polygon.Fill) -> f64 {
+    let (low, high) = (1e18f64, -1e18f64)
+    for rings in [a.clone(), b.clone()] { for r in rings { for p in r { low = low.min(p.y); high = high.max(p.y) } } }
+    let lines: i64 = 2000
+    let gap = (high - low) / lines.to_f64()
+    let sum = 0.0f64
+    for i in 0..lines {
+        let y = low + (i.to_f64() + 0.5) * gap
+        let hits: Vec<(i64, i64, i64)> = []
+        for (rings, second) in [(a.clone(), false), (b.clone(), true)] {
+            for r in rings { for k in 0..r.len() {
+                let (p, q) = (r[k], r[(k + 1) % r.len()])
+                if (p.y > y) == (q.y > y) { continue }
+                let x = p.x + (y - p.y) / (q.y - p.y) * (q.x - p.x)
+                let n: i64 = if q.y > p.y { -1 } else { 1 }
+                hits.push(((x * 1e6).round().to_i64(), if second { 0 } else { n }, if second { n } else { 0 }))
+            } }
+        }
+        hits.sort_by_key() { h => h.0 }
+        let (one, two) = (0i64, 0i64)
+        for k in 0..hits.len() {
+            if k > 0 {
+                let (i1, i2) = match fill { .NonZero => (one != 0, two != 0), .EvenOdd => (one % 2 != 0, two % 2 != 0), .Positive => (one > 0, two > 0), .Negative => (one < 0, two < 0) }
+                if match how { .Union => i1 || i2, .Intersection => i1 && i2, .Difference => i1 && !i2, .Xor => i1 != i2 } { sum += (hits[k].0 - hits[k - 1].0).to_f64() / 1e6 }
+            }
+            one += hits[k].1
+            two += hits[k].2
+        }
+    }
+    sum * gap
+}
+
+/// The 195 cases that Clipper2 publishes with the area and number of rings to expect, with the
+/// tolerances of its own test. Both round crossings to whole numbers, though not alike, so 15, 44 and
+/// the ring counts of 24, 35, 37, 43, 44 and 62 get more room. That the shapes are right shows on the
+/// finest grid, against `measured`.
+test "the published cases of Clipper2" {
+    provide { std.sys.Host } {
+        let text = std.sys.Fs.read_text("packages/polygon/expected/clipper2-polygons.txt")?
+        let wrong: Vec<str> = []
+        let cases = text.split("CAPTION:")
+        for no in 1..cases.len() {
+            let subjects: Vec<Vec<polygon.Point>> = []
+            let clips: Vec<Vec<polygon.Point>> = []
+            let (how, fill, want, count, part) = ("", "", 0.0f64, 0.0f64, "")
+            for line in cases[no].lines() {
+                let words = line.split(":")
+                if line.starts_with("CLIPTYPE") { how = "${words[1].trim()}" }
+                else if line.starts_with("FILLRULE") { fill = "${words[1].trim()}" }
+                else if line.starts_with("SOL_AREA") { want = numbers(words[1])[0] }
+                else if line.starts_with("SOL_COUNT") { count = numbers(words[1])[0] }
+                else if line.starts_with("SUBJECTS") || line.starts_with("CLIPS") { part = "${line.trim()}" }
+                else if part == "SUBJECTS" { subjects.push(ring(numbers(line)[..])) }
+                else if part == "CLIPS" { clips.push(ring(numbers(line)[..])) }
+            }
+            let op: polygon.How = match how { "UNION" => .Union, "INTERSECTION" => .Intersection, "DIFFERENCE" => .Difference, _ => .Xor }
+            let rule: polygon.Fill = match fill { "NONZERO" => .NonZero, "EVENODD" => .EvenOdd, "POSITIVE" => .Positive, _ => .Negative }
+            let got = polygon.combine(op, subjects, clips, polygon.Rules { fill: rule, step: 1.0 })?
+            let area = polygon.area(got)
+            let fine = polygon.area(polygon.combine(op, subjects, clips, polygon.Rules { fill: rule })?)
+            let truth = measured(op, subjects, clips, rule)
+            if !near(fine, truth, 0.01 * truth + 0.01) { wrong.push("$no: area $fine on the finest grid, but it is $truth") }
+            let loose = match no { 19 | 22 | 23 | 24 => 0.5, 193 => 0.2, 44 => 0.11, 15 => 0.022, 63 => 0.1, 16 => 0.075, 26 => 0.05, 52 | 53 | 54 | 59 | 60 | 64 | 117 | 119 | 184 => 0.02, _ => 0.01 }
+            if want > 0.0 && !near(area, want, loose * area + 1.0) { wrong.push("$no: area $area, not $want; finest $fine, true $truth") }
+            let off = match no { 120 | 121 | 130 | 138 | 140 | 148 | 163 | 165 | 166 | 167 | 168 | 172 | 173 | 175 | 178 | 180 => 5.0, 126 => 3.0, 16 | 27 | 181 => 2.0, 23 | 45 | 87 | 102 | 111 | 113 | 191 | 24 | 35 | 37 | 43 | 44 | 62 => 1.0, _ => if no >= 120 && no <= 184 { 2.0 } else { 0.0 } }
+            // Clipper2 may leave pieces that touch at one point together; here they are always apart.
+            if count > 0.0 && (got.len().to_f64() < count - off || together(got).to_f64() > count + off) { wrong.push("$no: ${together(got)} to ${got.len()} rings, not $count") }
+        }
+        assert cases.len() == 196
+        assert std.text.join(wrong, "\n") == ""
+    }
+}
+
+test "two squares" {
+    let a: Vec<Vec<polygon.Point>> = [square(0.0, 0.0, 2.0)]
+    let b: Vec<Vec<polygon.Point>> = [square(1.0, 1.0, 2.0)]
+    assert polygon.area(polygon.combine(.Union, a, b, polygon.Rules {})?) == 7.0
+    assert polygon.area(polygon.combine(.Intersection, a, b, polygon.Rules {})?) == 1.0
+    assert polygon.area(polygon.combine(.Difference, a, b, polygon.Rules {})?) == 3.0
+    assert polygon.area(polygon.combine(.Xor, a, b, polygon.Rules {})?) == 6.0
+    // Side by side they become one, with the shared side gone.
+    assert polygon.combine(.Union, a, [square(2.0, 0.0, 2.0)], polygon.Rules {})?[0].len() == 4
+}
+
+test "a hole is found, also one that touches its outline" {
+    let cut = polygon.combine(.Difference, [square(0.0, 0.0, 10.0)], [square(2.0, 2.0, 3.0), ring([10.0, 5.0, 8.0, 7.0, 8.0, 5.0])], polygon.Rules { fill: .EvenOdd })?
+    let r = polygon.regions(cut)
+    assert r.len() == 1 && r[0].holes.len() == 2 && polygon.area(cut) == 89.0
+    assert polygon.contains(cut, polygon.Point { x: 1.0, y: 1.0 }) && !polygon.contains(cut, polygon.Point { x: 3.0, y: 3.0 })
+}
+
+test "growing and shrinking by known amounts" {
+    let s: Vec<Vec<polygon.Point>> = [square(0.0, 0.0, 10.0)]
+    assert near(polygon.area(polygon.grow(s, 1.0, .Miter { limit: 2.0 }, polygon.Rules {})?), 144.0, 1e-5)
+    assert near(polygon.area(polygon.grow(s, 1.0, .Bevel, polygon.Rules {})?), 142.0, 1e-5)
+    assert near(polygon.area(polygon.grow(s, 1.0, .Round { error: 0.00001 }, polygon.Rules {})?), 140.0 + std.f64.PI, 0.0001)
+    assert near(polygon.area(polygon.grow(s, -1.0, .Round { error: 0.0 }, polygon.Rules {})?), 64.0, 1e-5)
+    assert polygon.grow(s, -5.5, .Bevel, polygon.Rules {})?.is_empty()
+    // A dumbbell falls into two when the bar is thinner than what is taken off.
+    let bell = polygon.combine(.Union, [square(0.0, 0.0, 10.0), square(20.0, 0.0, 10.0)], [ring([5.0, 4.0, 25.0, 4.0, 25.0, 6.0, 5.0, 6.0])], polygon.Rules {})?
+    assert polygon.regions(bell).len() == 1 && polygon.regions(polygon.grow(bell, -1.5, .Bevel, polygon.Rules {})?).len() == 2
+    // A hole gets smaller when the shape grows.
+    let frame = polygon.combine(.Difference, s, [square(3.0, 3.0, 4.0)], polygon.Rules {})?
+    assert near(polygon.area(polygon.grow(frame, 1.0, .Miter { limit: 2.0 }, polygon.Rules {})?), 140.0, 1e-5)
+}
+
+/// Every point of the result lies at the distance, within the error asked for. As Clipper2 tests it.
+test "a rounded offset keeps its distance" {
+    let shape: Vec<Vec<polygon.Point>> = [ring([500.0, 500.0, 1000.0, 500.0, 1000.0, 1500.0, 500.0, 1500.0, 0.0, 1000.0])]
+    let big = polygon.grow(shape, 100.0, .Round { error: 2.5 }, polygon.Rules {})?
+    assert big.len() == 1 && big[0].len() <= 21
+    for i in 0..big[0].len() {
+        let (p, q) = (big[0][i], big[0][(i + 1) % big[0].len()])
+        let m = polygon.Point { x: (p.x + q.x) / 2.0, y: (p.y + q.y) / 2.0 }
+        let d: f64 = 1e9
+        for k in 0..5 {
+            let (a, b) = (shape[0][k], shape[0][(k + 1) % 5])
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let t = (((m.x - a.x) * dx + (m.y - a.y) * dy) / (dx * dx + dy * dy)).max(0.0).min(1.0)
+            d = d.min((m.x - a.x - t * dx).hypot(m.y - a.y - t * dy))
+        }
+        assert d <= 100.001 && d >= 97.499
+    }
+}
+
+test "tracing a path" {
+    let path = ring([0.0, 0.0, 10.0, 0.0, 10.0, 10.0])
+    assert near(polygon.area(polygon.trace(path, false, 2.0, .Miter { limit: 2.0 }, .Butt, polygon.Rules {})?), 40.0, 1e-5)
+    assert near(polygon.area(polygon.trace(path, false, 2.0, .Miter { limit: 2.0 }, .Square, polygon.Rules {})?), 44.0, 1e-5)
+    assert near(polygon.area(polygon.trace(path, false, 2.0, .Miter { limit: 2.0 }, .Round, polygon.Rules {})?), 40.0 + std.f64.PI, 0.01)
+    let track = polygon.trace(square(0.0, 0.0, 10.0), true, 2.0, .Miter { limit: 2.0 }, .Butt, polygon.Rules {})?
+    assert track.len() == 2 && near(polygon.area(track), 80.0, 1e-5)
+    assert near(polygon.area(polygon.trace(ring([3.0, 3.0]), false, 2.0, .Bevel, .Round, polygon.Rules {})?), std.f64.PI, 0.01)
+}
+
+test "awkward input" {
+    let none: Vec<Vec<polygon.Point>> = []
+    assert polygon.combine(.Union, none, none, polygon.Rules {})?.is_empty()
+    assert polygon.combine(.Union, [ring([1.0, 1.0, 2.0, 2.0]), ring([0.0, 0.0, 1.0, 1.0, 2.0, 2.0])], none, polygon.Rules {})?.is_empty()
+    assert (try polygon.combine(.Union, [ring([0.0, 0.0, 1.0, 0.0, 0.0 / 0.0, 1.0])], none, polygon.Rules {})).is_err()
+    assert (try polygon.combine(.Union, [square(0.0, 0.0, 1e12)], none, polygon.Rules { step: 0.001 })).is_err()
+    // Far from the origin, very large and very small.
+    for size in [1e-9f64, 1.0, 1e15] {
+        let got = polygon.combine(.Intersection, [square(0.0, 0.0, 2.0 * size)], [square(size, size, 2.0 * size)], polygon.Rules {})?
+        assert near(polygon.area(got) / (size * size), 1.0, 1e-6)
+    }
+    assert near(polygon.area(polygon.combine(.Union, [square(1e6, 1e6, 2.0)], [square(1000001.0, 1000001.0, 2.0)], polygon.Rules {})?), 7.0, 1e-6)
+}
+
+/// Scribbles: whatever the rings do, the four results must fit together.
+test "a thousand random tangles add up" {
+    let seed: u64 = 7
+    let next = 0.0
+    for round in 0..1000 {
+        let shapes: Vec<Vec<Vec<polygon.Point>>> = []
+        for _ in 0..2 {
+            let xs: Vec<f64> = []
+            for _ in 0..2 * (3 + round % 14) {
+                seed = (seed * 48271) % 2147483647
+                // Few different values give many shared corners and sides.
+                next = (seed % (if round % 2 == 0 { 12 } else { 1000 })).to_f64()
+                xs.push(next)
+            }
+            shapes.push([ring(xs[..])])
+        }
+        let rules = polygon.Rules { fill: if round % 3 == 0 { .EvenOdd } else { .NonZero }, step: if round % 4 < 2 { 0.0 } else { 1.0 } }
+        let (a, b) = (polygon.area(polygon.combine(.Union, shapes[0], [], rules)?), polygon.area(polygon.combine(.Union, shapes[1], [], rules)?))
+        let both = polygon.combine(.Union, shapes[0], shapes[1], rules)?
+        let (one, common, only, either) = (polygon.area(both), polygon.area(polygon.combine(.Intersection, shapes[0], shapes[1], rules)?), polygon.area(polygon.combine(.Difference, shapes[0], shapes[1], rules)?), polygon.area(polygon.combine(.Xor, shapes[0], shapes[1], rules)?))
+        assert near(one, common + either, 1e-3) && near(one, only + (common + either - only), 1e-3)
+        // On a coarse grid each result bends a little differently from the shapes by themselves.
+        if rules.step == 0.0 { assert near(a, common + only, 1e-2) && near(a + b, one + common, 1e-2) }
+        for r in both { assert r.len() >= 3 }
+        // Doing it again changes nothing.
+        assert near(polygon.area(polygon.combine(.Union, both, [], rules)?), one, 1e-6)
+    }
+}

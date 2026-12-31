@@ -2,6 +2,19 @@
 
 **The owner's rule:** when a library we need exists only in another language, we rewrite it in Blood, in its own folder under `packages/`, and integrate it from there. Every program made with Hemoglobin can then use it. CAD, engineering simulation, voice and everything after them must not depend on outside languages.
 
+## Hemoglobin builds them itself
+
+**Built on 31 December 2026.** When a project needs something that Blood's own packages lack, the worker does this as part of its task:
+
+1. **Look** with `library_find`: in the project, on this computer's shelf, and among the libraries that come with Hemoglobin.
+2. **Take** one that fits with `library_use`. It is copied into the project's `packages/`, with its guide.
+3. **Build** it in Blood in `packages/NAME` if none fits, doing the work of a known library from another language, but only the parts an AI needs. It may look the original up on the web, after asking.
+4. **Keep** it with `library_keep`. Core refuses it unless everything in it is Blood, a document or data, it uses no outside code, it has tests, guide, origin, parity and license, and its tests pass. A changed library needs a new version.
+
+Kept libraries lie in `.hemoglobin/libraries` in the person's home folder, so every later project on that computer can take them. You can also just ask: "Build a library that does what NAME does."
+
+This was tested with a stand-in for Claude. How well Claude writes a large library by itself is still to be seen.
+
 The surprise from checking this: **less needs rewriting than expected.** Blood programmers have already done much of it.
 
 **Rewrite only what an AI needs to compute and develop, and only to replace libraries that are not in Blood.** Leave out viewers, editors, interactive tools, dialogs, language bindings and features that exist to help a person work by hand. The sizes below are therefore upper limits, not amounts to port.
@@ -31,7 +44,7 @@ Sizes are non-blank lines, including comments, in the original's library source.
 
 | # | Folder | Original | Size | License | Why at this point |
 |---|---|---|---|---|---|
-| 1 | `packages/polygon` | Clipper2: combine, cut and offset 2D shapes | 8,700 | Boost 1.0 | **Pilot.** Small, exact, easy to compare. Used by CAD, 2D games and 3D printing |
+| 1 | `packages/polygon` | Clipper2: combine, cut and offset 2D shapes | 8,700 | Boost 1.0 | **Done**, 550 lines written new, [tested on Linux](../packages/polygon/PARITY.md). Small, exact, easy to compare. Used by CAD, 2D games and 3D printing |
 | 2 | `packages/graphics` | Replace the C and Rust graphics layer that `SANG` uses (wgpu-native) with direct Direct3D 12 calls | Written new. SANG's C part is 900 lines; wgpu itself is far larger and was not measured | SANG is MIT | Draws 3D results to the screen and to images Claude can check |
 | 3 | `packages/sparse` | Large equation systems. AMD for ordering, solver written from published methods | AMD 3,700; CSparse, for comparison, 2,400 | AMD is BSD; CSparse is LGPL-2.1+ | Foundation for all engineering simulation |
 | 4 | `packages/solid` | Manifold: dependable cutting and joining of 3D meshes | 30,800 | Apache-2.0 | Shaping parts and game worlds, 3D printing, and a second method beside `garnet` |
@@ -97,4 +110,4 @@ This matters because the goal is libraries for *any* future software. **Anything
 - Rewriting code is the quicker half. Proving it correct is the slower half, above all in geometry and simulation, where wrong answers can look right.
 - Libraries that others have refined for twenty years will not be matched at once. Each port starts with a useful subset.
 - Blood changes quickly, so every library also needs upkeep at each Blood upgrade. That is a reason to grow the list slowly.
-- None of these is needed for the MVP. Library 1 can be done beside it to prove the method.
+- `polygon` proved the method. The next ones start when a project needs them, or when the owner asks.

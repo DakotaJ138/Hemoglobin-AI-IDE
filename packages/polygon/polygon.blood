@@ -1,0 +1,559 @@
+/// Combining, cutting, growing and tracing flat shapes. GUIDE.md says how to use it.
+///
+/// Everything is worked out on a grid of whole numbers, so that which side a point lies on is
+/// never a matter of rounding. A shape is a list of rings; the last point joins the first.
+namespace polygon
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Point { pub x: f64, pub y: f64 }
+
+@derive(Copy, Eq, Show)
+pub enum How { Union, Intersection, Difference, Xor }
+
+/// What counts as inside, for rings that overlap or cross themselves.
+@derive(Copy, Eq, Show)
+pub enum Fill {
+    /// Whatever any ring goes around, unless another goes around it the other way.
+    NonZero
+    /// Alternating: a ring inside a ring is a hole.
+    EvenOdd
+    /// Only what counterclockwise rings go around, with y upwards.
+    Positive
+    Negative
+}
+
+@derive(Copy, Eq, Show)
+pub struct Rules {
+    pub fill: Fill = .NonZero
+    /// The smallest length that matters: results lie on multiples of it. 0 takes the finest that
+    /// fits, about a billionth of the size.
+    pub step: f64 = 0.0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Join {
+    /// `error` is how far the straight pieces may lie from the true arc; 0 takes a thousandth of the radius.
+    Round { error: f64 }
+    /// Sharp corners, cut off flat where they would reach further than `limit` times the distance.
+    Miter { limit: f64 }
+    Bevel
+}
+
+@derive(Copy, Eq, Show)
+pub enum Cap { Butt, Square, Round }
+
+/// One connected piece: its outline, counterclockwise with y upwards, and its holes, clockwise.
+pub struct Region { pub outline: Vec<Point>, pub holes: Vec<Vec<Point>> }
+
+pub struct Unusable { pub why: str }
+
+/// Coordinates stay below this, so that products of two differences fit in 64 bits.
+const REACH: f64 = 268435456.0
+const ROUNDS: u64 = 64
+
+/// A point on the grid.
+@derive(Copy, Eq, Show)
+struct Spot { x: i64, y: i64 }
+
+/// A piece of boundary from the lower spot to the higher one, and how often each shape's rings
+/// run along it, upwards less downwards.
+@derive(Copy)
+struct Edge { a: Spot, b: Spot, first: i64, second: i64 }
+
+@derive(Copy)
+struct Grid { x: f64, y: f64, step: f64 }
+
+fn Grid.at(g: Grid, p: Point) -> Spot { Spot { x: ((p.x - g.x) / g.step).round().to_i64(), y: ((p.y - g.y) / g.step).round().to_i64() } }
+
+fn Grid.back(g: Grid, s: Spot) -> Point { Point { x: g.x + s.x.to_f64() * g.step, y: g.y + s.y.to_f64() * g.step } }
+
+fn below(a: Spot, b: Spot) -> bool { a.x < b.x || (a.x == b.x && a.y < b.y) }
+
+/// Twice the area of a, b, c: positive when c lies left of a to b.
+fn side(a: Spot, b: Spot, c: Spot) -> i64 { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+
+/// The grid that all the points fit on.
+fn grid_for(shapes: [[Vec<Point>]], room: f64, step: f64) -> Grid fails { Unusable } {
+    let any = false
+    let (x0, y0, x1, y1) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    for rings in shapes { for ring in rings { for p in ring {
+        if !p.x.is_finite() || !p.y.is_finite() { fail Unusable { why: "A coordinate is not a number." } }
+        if !any { any = true; x0 = p.x; x1 = p.x; y0 = p.y; y1 = p.y }
+        if p.x < x0 { x0 = p.x }
+        if p.x > x1 { x1 = p.x }
+        if p.y < y0 { y0 = p.y }
+        if p.y > y1 { y1 = p.y }
+    } } }
+    let wide = if x1 - x0 > y1 - y0 { x1 - x0 } else { y1 - y0 }
+    let half = wide / 2.0 + room
+    if !half.is_finite() || !step.is_finite() || step < 0.0 { fail Unusable { why: "The shape or the step is too large, or not a number." } }
+    let size = step
+    if size == 0.0 {
+        // A power of two, so that round numbers stay as they are.
+        size = 1.0
+        while half / size > REACH / 2.0 { size *= 2.0 }
+        while size > 1e-300 && half > 0.0 && half / size < REACH / 4.0 { size /= 2.0 }
+    }
+    if half / size > REACH { fail Unusable { why: "The step is too small for a shape of this size: at most ${REACH.to_i64()} steps fit on each side of its middle." } }
+    // The middle, on a multiple of the step, so that the grid is the same wherever the shape lies.
+    Grid { x: ((x0 + x1) / 2.0 / size).round() * size, y: ((y0 + y1) / 2.0 / size).round() * size, step: size }
+}
+
+fn add_ring(mut out: Vec<Edge>, g: Grid, ring: [Point], second: bool) {
+    if ring.len() < 3 { return }
+    let last = g.at(ring[ring.len() - 1])
+    for p in ring {
+        let s = g.at(p)
+        if s != last {
+            let up = below(last, s)
+            let n: i64 = if up { 1 } else { -1 }
+            out.push(Edge { a: if up { last } else { s }, b: if up { s } else { last }, first: if second { 0 } else { n }, second: if second { n } else { 0 } })
+        }
+        last = s
+    }
+}
+
+/// Puts equal pieces together and drops those that cancel out.
+fn merged(mut edges: Vec<Edge>) -> Vec<Edge> {
+    edges.sort_by_key() { e => (e.a.x, e.a.y, e.b.x, e.b.y) }
+    let out: Vec<Edge> = []
+    for e in edges {
+        if !out.is_empty() {
+            let at = out.len() - 1
+            if out[at].a == e.a && out[at].b == e.b { out[at].first += e.first; out[at].second += e.second; continue }
+        }
+        out.push(e)
+    }
+    let kept: Vec<Edge> = []
+    for e in out { if e.first != 0 || e.second != 0 { kept.push(e) } }
+    kept
+}
+
+fn sign(n: i64) -> i64 { if n > 0 { 1 } else if n < 0 { -1 } else { 0 } }
+
+/// Whether `s`, on the line of `e`, lies between its ends.
+fn within(e: Edge, s: Spot) -> bool { below(e.a, s) && below(s, e.b) }
+
+/// Where two pieces meet other than at a common end, on the grid.
+fn meet(e: Edge, f: Edge, mut cut_e: Vec<Spot>, mut cut_f: Vec<Spot>) {
+    let (fa, fb) = (side(e.a, e.b, f.a), side(e.a, e.b, f.b))
+    if sign(fa) * sign(fb) > 0 { return }
+    let (ea, eb) = (side(f.a, f.b, e.a), side(f.a, f.b, e.b))
+    if sign(ea) * sign(eb) > 0 { return }
+    if fa == 0 && within(e, f.a) { cut_e.push(f.a) }
+    if fb == 0 && within(e, f.b) { cut_e.push(f.b) }
+    if ea == 0 && within(f, e.a) { cut_f.push(e.a) }
+    if eb == 0 && within(f, e.b) { cut_f.push(e.b) }
+    if fa == 0 || fb == 0 || ea == 0 || eb == 0 { return }
+    let t = ea.to_f64() / (ea.to_f64() - eb.to_f64())
+    let s = Spot { x: e.a.x + (t * (e.b.x - e.a.x).to_f64()).round().to_i64(), y: e.a.y + (t * (e.b.y - e.a.y).to_f64()).round().to_i64() }
+    if s != e.a && s != e.b { cut_e.push(s) }
+    if s != f.a && s != f.b { cut_f.push(s) }
+}
+
+/// Cuts the pieces until they touch only at their ends. A crossing moves to the nearest spot of
+/// the grid, which may bend a piece across another one, so it is looked at again.
+fn untangle(start: Vec<Edge>) -> Vec<Edge> fails { Unusable } {
+    let edges = merged(mut start.clone())
+    for _ in 0..ROUNDS {
+        let cuts: Vec<Vec<Spot>> = []
+        for _ in edges { cuts.push([]) }
+        // Sorted by their left ends, so only those that reach this far can meet the next.
+        let open: Vec<u64> = []
+        for i in 0..edges.len() {
+            let e = edges[i]
+            let (low, high) = if e.a.y < e.b.y { (e.a.y, e.b.y) } else { (e.b.y, e.a.y) }
+            let kept: u64 = 0
+            for k in 0..open.len() {
+                let j = open[k]
+                let f = edges[j]
+                if f.b.x < e.a.x { continue }
+                open[kept] = j
+                kept += 1
+                if (f.a.y < low && f.b.y < low) || (f.a.y > high && f.b.y > high) { continue }
+                let one: Vec<Spot> = []
+                let two: Vec<Spot> = []
+                meet(e, f, mut one, mut two)
+                for s in one { cuts[i].push(s) }
+                for s in two { cuts[j].push(s) }
+            }
+            open.truncate(kept)
+            open.push(i)
+        }
+        let next: Vec<Edge> = []
+        let calm = true
+        for i in 0..edges.len() {
+            let e = edges[i]
+            if cuts[i].is_empty() { next.push(e); continue }
+            calm = false
+            // In order along the piece, whichever way it leans most.
+            let (dx, dy) = (e.b.x - e.a.x, e.b.y - e.a.y)
+            cuts[i].sort_by_key() { s => (s.x - e.a.x) * dx + (s.y - e.a.y) * dy }
+            cuts[i].push(e.b)
+            let from = e.a
+            for s in cuts[i] {
+                if s == from { continue }
+                next.push(if below(from, s) { Edge { a: from, b: s, first: e.first, second: e.second } } else { Edge { a: s, b: from, first: -e.first, second: -e.second } })
+                from = s
+            }
+        }
+        if calm { return edges }
+        edges = merged(mut next)
+    }
+    fail Unusable { why: "The shape is too tangled for this step. Try a smaller or larger one." }
+}
+
+fn inside(fill: Fill, n: i64) -> bool {
+    match fill { .NonZero => n != 0, .EvenOdd => n % 2 != 0, .Positive => n > 0, .Negative => n < 0 }
+}
+
+fn chosen(how: How, one: bool, two: bool) -> bool {
+    match how { .Union => one || two, .Intersection => one && two, .Difference => one && !two, .Xor => one != two }
+}
+
+/// A piece of the result's boundary, with the inside on its left.
+@derive(Copy)
+struct Way { from: Spot, to: Spot }
+
+/// The spots of an open piece by height, for finding what lies below a spot.
+fn higher(e: Edge, f: Edge) -> bool {
+    // They don't cross, and both span some x: compare where the later one begins.
+    if e.a == f.a { return side(f.a, f.b, e.b) > 0 }
+    if below(f.a, e.a) { let s = side(f.a, f.b, e.a); if s != 0 { return s > 0 }; return side(f.a, f.b, e.b) > 0 }
+    let s = side(e.a, e.b, f.a)
+    if s != 0 { return s < 0 }
+    side(e.a, e.b, f.b) < 0
+}
+
+/// Goes over the untangled pieces from left to right and keeps those with the inside on one side only.
+fn boundary(edges: Vec<Edge>, how: How, fill: Fill) -> Vec<Way> {
+    let out: Vec<Way> = []
+    // The pieces above the current x, from low to high, with what is above each.
+    let open: Vec<(Edge, i64, i64)> = []
+    let i: u64 = 0
+    while i < edges.len() {
+        let x = edges[i].a.x
+        // What ended at or before this x is gone, also when it ends here.
+        let kept: u64 = 0
+        for k in 0..open.len() { if open[k].0.b.x > x { open[kept] = open[k]; kept += 1 } }
+        open.truncate(kept)
+        let first = i
+        while i < edges.len() && edges[i].a.x == x {
+            let e = edges[i]
+            i += 1
+            if e.b.x == x { continue }
+            let (lo, hi) = (0u64, open.len())
+            while lo < hi { let mid = (lo + hi) / 2; if higher(e, open[mid].0) { lo = mid + 1 } else { hi = mid } }
+            open.insert(lo, (e, 0, 0)) ?? ()
+        }
+        let (one, two) = (0i64, 0i64)
+        for k in 0..open.len() {
+            let e = open[k].0
+            let under = chosen(how, inside(fill, one), inside(fill, two))
+            // Going right, the inside of a counterclockwise ring lies above.
+            one += e.first
+            two += e.second
+            open[k] = (e, one, two)
+            if e.a.x != x { continue }
+            let over = chosen(how, inside(fill, one), inside(fill, two))
+            if over && !under { out.push(Way { from: e.a, to: e.b }) }
+            if under && !over { out.push(Way { from: e.b, to: e.a }) }
+        }
+        // Upright pieces: the pieces open just right of them are known by now.
+        for j in first..i {
+            let e = edges[j]
+            if e.b.x != x { continue }
+            let (lo, hi) = (0u64, open.len())
+            // Right of the piece, what lies below its middle.
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                let f = open[mid].0
+                if side(f.a, f.b, e.a) >= 0 && side(f.a, f.b, e.b) > 0 { lo = mid + 1 } else { hi = mid }
+            }
+            let (r1, r2) = if lo == 0 { (0i64, 0i64) } else { (open[lo - 1].1, open[lo - 1].2) }
+            let right = chosen(how, inside(fill, r1), inside(fill, r2))
+            // Going up, a counterclockwise ring has its inside on the left.
+            let left = chosen(how, inside(fill, r1 + e.first), inside(fill, r2 + e.second))
+            if left && !right { out.push(Way { from: e.a, to: e.b }) }
+            if right && !left { out.push(Way { from: e.b, to: e.a }) }
+        }
+    }
+    out
+}
+
+/// Whether direction b comes before c, turning clockwise from a.
+fn sooner(a: Spot, b: Spot, c: Spot) -> bool {
+    let (tb, tc) = (turn_of(a, b), turn_of(a, c))
+    if tb != tc { return tb < tc }
+    b.x * c.y - b.y * c.x < 0
+}
+
+/// Clockwise from a: 0 within the first half turn, 1 straight back, 2 beyond, 3 the same way.
+fn turn_of(a: Spot, b: Spot) -> i64 {
+    let cross = a.x * b.y - a.y * b.x
+    if cross < 0 { return 0 }
+    if cross > 0 { return 2 }
+    if a.x * b.x + a.y * b.y < 0 { 1 } else { 3 }
+}
+
+/// Joins the pieces into rings that pass no spot twice, without spots in the middle of a straight.
+fn rings_of(mut ways: Vec<Way>) -> Vec<Vec<Spot>> {
+    ways.sort_by_key() { w => (w.from.x, w.from.y) }
+    let used: Vec<bool> = []
+    // The first way from the same spot stands for the spot; `place` says where the trail passes it, from 1.
+    let head: Vec<u64> = []
+    let place: Vec<u64> = []
+    for i in 0..ways.len() {
+        used.push(false)
+        head.push(if i > 0 && ways[i - 1].from == ways[i].from { head[i - 1] } else { i })
+        place.push(0)
+    }
+    let out: Vec<Vec<Spot>> = []
+    for start in 0..ways.len() {
+        if used[start] { continue }
+        let trail: Vec<u64> = []
+        let at = start
+        while !used[at] {
+            used[at] = true
+            let w = ways[at]
+            // A spot passed before closes a ring of its own.
+            if place[head[at]] > 0 { close(ways, mut trail, mut place, place[head[at]] - 1, mut out) }
+            trail.push(head[at])
+            place[head[at]] = trail.len()
+            let (lo, hi) = (0u64, ways.len())
+            while lo < hi { let mid = (lo + hi) / 2; if below(ways[mid].from, w.to) { lo = mid + 1 } else { hi = mid } }
+            let back = Spot { x: w.from.x - w.to.x, y: w.from.y - w.to.y }
+            let best: Option<u64> = .None
+            while lo < ways.len() && ways[lo].from == w.to {
+                let next = Spot { x: ways[lo].to.x - w.to.x, y: ways[lo].to.y - w.to.y }
+                let better = match best { .None => true, .Some(b) => sooner(back, next, Spot { x: ways[b].to.x - w.to.x, y: ways[b].to.y - w.to.y }) }
+                if !used[lo] && better { best = .Some(lo) }
+                lo += 1
+            }
+            if best is .Some(b) { at = b }
+        }
+        close(ways, mut trail, mut place, 0, mut out)
+    }
+    out
+}
+
+/// Takes the trail from `k` on as a ring.
+fn close(ways: Vec<Way>, mut trail: Vec<u64>, mut place: Vec<u64>, k: u64, mut out: Vec<Vec<Spot>>) {
+    let ring: Vec<Spot> = []
+    for h in trail[k..trail.len()] { ring.push(ways[h].from); place[h] = 0 }
+    trail.truncate(k)
+    tidy(ring, mut out)
+}
+
+fn tidy(ring: Vec<Spot>, mut out: Vec<Vec<Spot>>) {
+    let kept: Vec<Spot> = []
+    let n = ring.len()
+    for i in 0..n {
+        let before = if kept.is_empty() { ring[n - 1] } else { kept[kept.len() - 1] }
+        if side(before, ring[i], ring[(i + 1) % n]) != 0 { kept.push(ring[i]) }
+    }
+    if kept.len() >= 3 { out.push(kept) }
+}
+
+fn solve(edges: Vec<Edge>, g: Grid, how: How, fill: Fill) -> Vec<Vec<Point>> fails { Unusable } {
+    let out: Vec<Vec<Point>> = []
+    for ring in rings_of(mut boundary(untangle(edges)?, how, fill)) {
+        let r: Vec<Point> = []
+        for s in ring { r.push(g.back(s)) }
+        out.push(r)
+    }
+    out
+}
+
+/// Combines two shapes, or tidies one when `b` is empty. Outlines come back counterclockwise with
+/// y upwards, holes clockwise; no ring crosses or touches itself.
+pub fn combine(how: How, a: Vec<Vec<Point>>, b: Vec<Vec<Point>>, rules: Rules) -> Vec<Vec<Point>> fails { Unusable } {
+    let g = grid_for([a[..], b[..]], 0.0, rules.step)?
+    let edges: Vec<Edge> = []
+    for r in a { add_ring(mut edges, g, r[..], false) }
+    for r in b { add_ring(mut edges, g, r[..], true) }
+    solve(edges, g, how, rules.fill)?
+}
+
+fn unit(a: Point, b: Point) -> Point {
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    let l = dx.hypot(dy)
+    Point { x: dx / l, y: dy / l }
+}
+
+/// Points along the arc around `c` from direction `u`, counterclockwise over `angle`, without its ends.
+fn arc(mut out: Vec<Point>, c: Point, u: Point, angle: f64, r: f64, error: f64) {
+    let err = if error > 0.0 && error < r { error } else { r / 1000.0 }
+    let most = 2.0 * (1.0 - err / r).acos()
+    let n = (angle / most).ceil().to_i64()
+    for i in 1..n {
+        let t = angle * i.to_f64() / n.to_f64()
+        let (s, k) = (t.sin(), t.cos())
+        out.push(Point { x: c.x + r * (u.x * k - u.y * s), y: c.y + r * (u.x * s + u.y * k) })
+    }
+}
+
+/// What a corner adds on the right of the way a, b, c, at distance r. Nothing when it turns right.
+fn corner(a: Point, b: Point, c: Point, r: f64, join: Join) -> Vec<Point> {
+    let (u, v) = (unit(a, b), unit(b, c))
+    let cross = u.x * v.y - u.y * v.x
+    let dot = u.x * v.x + u.y * v.y
+    if cross < 0.0 || (cross == 0.0 && dot > 0.0) { return [] }
+    let (n, m) = (Point { x: u.y, y: -u.x }, Point { x: v.y, y: -v.x })
+    let out: Vec<Point> = [b, Point { x: b.x + r * n.x, y: b.y + r * n.y }]
+    match join {
+        .Round { error } => arc(mut out, b, n, cross.atan2(dot), r, error),
+        .Miter { limit } => {
+            // The tip lies at 1 / cos of half the angle.
+            let long = (2.0 / (1.0 + dot)).sqrt()
+            if long <= limit {
+                let k = r / (1.0 + dot)
+                out.push(Point { x: b.x + k * (n.x + m.x), y: b.y + k * (n.y + m.y) })
+            }
+        },
+        .Bevel => {},
+    }
+    out.push(Point { x: b.x + r * m.x, y: b.y + r * m.y })
+    out
+}
+
+/// The band of width r on the right of the way from a to b.
+fn band(a: Point, b: Point, r: f64) -> Vec<Point> {
+    let u = unit(a, b)
+    [b, a, Point { x: a.x + r * u.y, y: a.y - r * u.x }, Point { x: b.x + r * u.y, y: b.y - r * u.x }]
+}
+
+fn turned(ring: Vec<Point>) -> Vec<Point> {
+    let out = ring.clone()
+    out.reverse()
+    out
+}
+
+/// Without points that repeat the one before.
+fn distinct(path: Vec<Point>, closed: bool) -> Vec<Point> {
+    let out: Vec<Point> = []
+    for p in path { if out.is_empty() || out[out.len() - 1] != p { out.push(p) } }
+    while closed && out.len() > 1 && out[0] == out[out.len() - 1] { let _ = try out.pop() }
+    out
+}
+
+fn reach_of(r: f64, join: Join) -> f64 fails { Unusable } {
+    if !r.is_finite() || r < 0.0 { fail Unusable { why: "The distance is not a usable number." } }
+    match join { .Miter { limit } => if limit >= 1.0 && limit <= 1000.0 { r * limit } else { fail Unusable { why: "A miter limit is from 1 to 1000." } }, _ => r * 1.5 }
+}
+
+/// Moves the boundary outwards by `by`, or inwards when it is negative.
+pub fn grow(shape: Vec<Vec<Point>>, by: f64, join: Join, rules: Rules) -> Vec<Vec<Point>> fails { Unusable } {
+    let clean = combine(.Union, shape, [], rules)?
+    if by == 0.0 || clean.is_empty() { return clean }
+    let r = by.abs()
+    let g = grid_for([clean[..]], reach_of(r, join)?, rules.step)?
+    let edges: Vec<Edge> = []
+    let pieces: Vec<Vec<Point>> = []
+    for ring in clean {
+        add_ring(mut edges, g, ring[..], false)
+        // Outside lies on the right; walked the other way, the inside does.
+        let way = if by > 0.0 { ring.clone() } else { turned(ring) }
+        let n = way.len()
+        for i in 0..n {
+            let (a, b, c) = (way[i], way[(i + 1) % n], way[(i + 2) % n])
+            pieces.push(band(a, b, r))
+            pieces.push(corner(a, b, c, r, join))
+        }
+    }
+    for p in pieces { add_ring(mut edges, g, p[..], true) }
+    solve(edges, g, if by > 0.0 { .Union } else { .Difference }, .NonZero)?
+}
+
+/// The shape a pen of this width leaves along a path, such as a road, a wall or a groove.
+pub fn trace(path: Vec<Point>, closed: bool, width: f64, join: Join, cap: Cap, rules: Rules) -> Vec<Vec<Point>> fails { Unusable } {
+    let r = width / 2.0
+    let way = distinct(path, closed)
+    let g = grid_for([[way.clone()][..]], reach_of(r, join)?, rules.step)?
+    if way.is_empty() || r == 0.0 { return [] }
+    let error = match join { .Round { error } => error, _ => 0.0 }
+    let pieces: Vec<Vec<Point>> = []
+    let right = Point { x: 1.0, y: 0.0 }
+    if way.len() == 1 {
+        let (x, y) = (way[0].x, way[0].y)
+        match cap {
+            .Butt => {},
+            .Square => pieces.push([Point { x: x - r, y: y - r }, Point { x: x + r, y: y - r }, Point { x: x + r, y: y + r }, Point { x: x - r, y: y + r }]),
+            .Round => { let c: Vec<Point> = [Point { x: x + r, y }]; arc(mut c, way[0], right, std.f64.TAU, r, error); pieces.push(c) },
+        }
+    } else {
+        let n = way.len()
+        let back = turned(way)
+        for one in [way, back] {
+            for i in 0..(if closed { n } else { n - 1 }) { pieces.push(band(one[i], one[(i + 1) % n], r)) }
+            for i in 0..(if closed { n } else { n - 2 }) { pieces.push(corner(one[i], one[(i + 1) % n], one[(i + 2) % n], r, join)) }
+            if closed { continue }
+            let (a, b) = (one[n - 2], one[n - 1])
+            let u = unit(a, b)
+            match cap {
+                .Butt => {},
+                .Square => { let far = Point { x: b.x + r * u.x, y: b.y + r * u.y }; pieces.push(band(b, far, r)); pieces.push(turned(band(far, b, r))) },
+                .Round => {
+                    let c: Vec<Point> = [Point { x: b.x + r * u.y, y: b.y - r * u.x }]
+                    arc(mut c, b, Point { x: u.y, y: -u.x }, std.f64.PI, r, error)
+                    c.push(Point { x: b.x - r * u.y, y: b.y + r * u.x })
+                    pieces.push(c)
+                },
+            }
+        }
+    }
+    let edges: Vec<Edge> = []
+    for p in pieces { add_ring(mut edges, g, if area([p.clone()]) < 0.0 { turned(p)[..] } else { p[..] }, false) }
+    solve(edges, g, .Union, .NonZero)?
+}
+
+/// The area, with holes taken off. Rings must be as `combine` gives them.
+pub fn area(shape: Vec<Vec<Point>>) -> f64 {
+    let sum = 0.0
+    for ring in shape {
+        if ring.is_empty() { continue }
+        // From the first point, which keeps the numbers small far away from the origin.
+        let o = ring[0]
+        for i in 0..ring.len() {
+            let (p, q) = (ring[i], ring[(i + 1) % ring.len()])
+            sum += (p.x - o.x) * (q.y - o.y) - (q.x - o.x) * (p.y - o.y)
+        }
+    }
+    sum / 2.0
+}
+
+/// Whether the point lies inside, going by every other ring. On the boundary it may be either.
+pub fn contains(shape: Vec<Vec<Point>>, p: Point) -> bool {
+    let odd = false
+    for ring in shape {
+        for i in 0..ring.len() {
+            let (a, b) = (ring[i], ring[(i + 1) % ring.len()])
+            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) { odd = !odd }
+        }
+    }
+    odd
+}
+
+/// Sorts a result of `combine`, `grow` or `trace` into connected pieces, each with its holes.
+pub fn regions(shape: Vec<Vec<Point>>) -> Vec<Region> {
+    let out: Vec<Region> = []
+    for ring in shape { if area([ring.clone()]) > 0.0 { out.push(Region { outline: ring.clone(), holes: [] }) } }
+    for ring in shape {
+        if area([ring.clone()]) >= 0.0 { continue }
+        let best: Option<u64> = .None
+        for i in 0..out.len() {
+            let around: Vec<Vec<Point>> = [out[i].outline.clone()]
+            // A hole may touch its outline, so the middles of its sides decide together.
+            let votes: u64 = 0
+            for k in 0..ring.len() {
+                let (p, q) = (ring[k], ring[(k + 1) % ring.len()])
+                if contains(around, Point { x: (p.x + q.x) / 2.0, y: (p.y + q.y) / 2.0 }) { votes += 1 }
+            }
+            if votes * 2 <= ring.len() { continue }
+            if best is .Some(b) && area([out[b].outline.clone()]) <= area(around) { continue }
+            best = .Some(i)
+        }
+        if best is .Some(b) { out[b].holes.push(ring.clone()) }
+    }
+    out
+}

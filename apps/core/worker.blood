@@ -286,6 +286,7 @@ fn effect_of(tool: str) -> str {
         "Bash" | "PowerShell" => "Runs this command on your computer with your rights. The project's files are saved first and can be put back; anything else it does can't.",
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => "Changes a file outside the project. Hemoglobin can't undo that.",
         "Read" | "Glob" | "Grep" => "Reads outside the project. What it finds is sent to Claude.",
+        "WebSearch" | "WebFetch" => "Looks this up on the web. These words leave your computer.",
         _ => "Lets Claude use this once.",
     }
 }

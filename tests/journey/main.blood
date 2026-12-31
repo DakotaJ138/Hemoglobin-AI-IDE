@@ -137,6 +137,9 @@ fn act(life: u64, journal: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sy
     p.tell(.Tune { id: "game", values: r#"{"spring":60.0,"damping":3.0,"power":6.0}"#, first: true })
     p.until("the softer game being done") { p, _ => p.screen.work.list[2].phase == .Completed }?
     need(game_of(p.screen).aside.is_empty(), "nothing is only tried any more")?
+    p.tell(.Say("Make me a library"))
+    p.until("the library being done") { p, _ => p.screen.work.list.len() == 4 && p.screen.work.list[3].phase is .Completed | .Paused | .Failed }?
+    need(p.screen.work.list[3].phase == .Completed && p.screen.work.list[3].note == "Now every project has it.", "a library is refused, corrected, tested and kept: ${p.screen.work.list[3].note}")?
     p.tell(.Say("Hello"))
     p.until("a reply after the restart") { _, m => idle(m) }?
     need(last_text(p.screen).starts_with("Hello."), "the same conversation continues, not '${last_text(p.screen)}'")?
@@ -174,7 +177,7 @@ fn drive(here: str, mode: str) -> bool needs { std.sys.Fs, std.sys.Process, std.
     let port = "${(said.to_str() catch { std.Malformed { .. } => "" }).trim()}"
     let env: Vec<str> = [
         "ANTHROPIC_BASE_URL=http://127.0.0.1:$port", "ANTHROPIC_API_KEY=sk-ant-not-a-key", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
-        "CLAUDE_CONFIG_DIR=${dir.join("claude")?}", "HOME=${dir.path()}", "JOURNEY_JOURNAL=$journal", "JOURNEY_MODE=$mode", "JOURNEY_PROJECT=$project",
+        "CLAUDE_CONFIG_DIR=${dir.join("claude")?}", "HOME=${dir.path()}", "JOURNEY_JOURNAL=$journal", "JOURNEY_MODE=$mode", "JOURNEY_PROJECT=$project", "HEMOGLOBIN_LIBRARIES=${dir.join("libraries")?}",
     ]
     for name in ["PATH", "BLOOD_CC", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "SystemDrive", "VCINSTALLDIR", "SystemRoot", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "COMSPEC", "PATHEXT"] {
         if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") }
@@ -193,7 +196,8 @@ fn drive(here: str, mode: str) -> bool needs { std.sys.Fs, std.sys.Process, std.
     }
     let text = std.sys.Fs.read_text(journal) ?? ""
     std.sys.Stdio.write_out(text)?
-    !text.contains("WRONG") && text.contains("life 3 ok")
+    let shelf = std.path.join(dir.path(), "libraries")
+    !text.contains("WRONG") && text.contains("life 3 ok") && (std.sys.Fs.exists(std.path.join(shelf, "tiny/tiny.blood")) ?? false)
 }
 
 pub fn main() -> u8 {

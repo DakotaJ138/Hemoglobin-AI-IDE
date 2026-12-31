@@ -14,6 +14,9 @@ pub struct Places {
     pub kit: str
     /// The Blood toolchain, or empty.
     pub blood: str
+    /// Libraries for every project: the person's own, and those that come with Hemoglobin.
+    pub shelf: str = ""
+    pub shipped: str = ""
 }
 
 /// The body of a `made` event.
