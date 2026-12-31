@@ -1,0 +1,179 @@
+/// Draws what a panel or product shows, and tells what the person does in it. Used by the window
+/// and by products that run on their own.
+namespace stage
+
+/// A canvas holds 256 strokes.
+const STROKES: u64 = 250
+/// And 128 triangles.
+const TRIANGLES: u64 = 120
+
+pub fn color(text: str) -> ui.Color {
+    let (r, g, b) = panel.parse_color(text) ?? (128, 128, 128)
+    ui.Color.srgb(r, g, b, 1.0)
+}
+
+/// Draws all marks over each other. Call it inside a `stack`.
+pub fn show<Msg>(marks: Vec<panel.Mark>, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let from: u64 = 0
+    while from < marks.len() {
+        if marks[from] is .Words { x, y, w: wide, size, color: ink, text } {
+            let words = v.style(ui.Style { color: .Some(color(ink)), font: ui.Font.sized(size, 0u8) })
+            v.col("words$from", ui.Box { w: .Fixed(w), h: .Fixed(h), pad: ui.Insets { left: std.f32.max(0.0, x), top: std.f32.max(0.0, y), right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.text_box("text", text, .Fixed(wide), .Hug, words)
+            }
+            from += 1
+            continue
+        }
+        // As many shapes as fit on one canvas; a long path goes on in the next.
+        let to = from
+        while to < marks.len() && !(marks[to] is .Words { .. }) { to += 1 }
+        shapes(marks[from..to], from, w, h, mut v)
+        from = to
+    }
+}
+
+/// One thing a canvas can draw: a line, or a triangle when `third` is given.
+struct Stroke { x1: f32, y1: f32, x2: f32, y2: f32, width: f32, color: ui.Color, round: bool, third: Option<ui.canvas.Pt> = .None }
+
+/// The triangles that fill an outline, by cutting off one corner after another.
+fn triangles(points: Vec<f32>) -> Vec<(ui.canvas.Pt, ui.canvas.Pt, ui.canvas.Pt)> {
+    let left: Vec<ui.canvas.Pt> = []
+    let i: u64 = 0
+    while i + 1 < points.len() && left.len() < MOST_CORNERS { left.push(ui.canvas.Pt.new(points[i], points[i + 1])); i += 2 }
+    let area: f32 = 0.0
+    for k in 0..left.len() { let (a, b) = (left[k], left[(k + 1) % left.len()]); area += a.x * b.y - b.x * a.y }
+    let turn: f32 = if area < 0.0 { -1.0 } else { 1.0 }
+    let out: Vec<(ui.canvas.Pt, ui.canvas.Pt, ui.canvas.Pt)> = []
+    while left.len() > 2 {
+        let n = left.len()
+        let cut = n
+        for k in 0..n {
+            let (a, b, c) = (left[(k + n - 1) % n], left[k], left[(k + 1) % n])
+            if side(a, b, c) * turn < 0.0 { continue }
+            let free = true
+            for m in 0..n {
+                if m == k || m == (k + 1) % n || m == (k + n - 1) % n { continue }
+                let p = left[m]
+                if side(a, b, p) * turn > 0.0 && side(b, c, p) * turn > 0.0 && side(c, a, p) * turn > 0.0 { free = false; break }
+            }
+            if free { cut = k; break }
+        }
+        // An outline that crosses itself has no such corner.
+        if cut == n { break }
+        out.push((left[(cut + n - 1) % n], left[cut], left[(cut + 1) % n]))
+        let _ = try left.remove(cut)
+    }
+    out
+}
+
+const MOST_CORNERS: u64 = 300
+
+fn side(a: ui.canvas.Pt, b: ui.canvas.Pt, p: ui.canvas.Pt) -> f32 { (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) }
+
+fn shapes<Msg>(marks: [panel.Mark], first: u64, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let all: Vec<Stroke> = []
+    for m in marks {
+        match m {
+            .Fill { x, y, w, h, color: ink } => all.push(Stroke { x1: x, y1: y + h / 2.0, x2: x + w, y2: y + h / 2.0, width: h, color: color(ink), round: false }),
+            .Disc { x, y, r, color: ink } => all.push(Stroke { x1: x - 0.01, y1: y, x2: x + 0.01, y2: y, width: 2.0 * r, color: color(ink), round: true }),
+            .Shape { points, color: ink } => {
+                let c = color(ink)
+                for (p1, p2, p3) in triangles(points) { all.push(Stroke { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, width: 0.0, color: c, round: false, third: .Some(p3) }) }
+            },
+            .Path { points, width, color: ink } => {
+                let c = color(ink)
+                if points.len() == 2 { all.push(Stroke { x1: points[0] - 0.01, y1: points[1], x2: points[0] + 0.01, y2: points[1], width, color: c, round: true }) }
+                let i: u64 = 0
+                while i + 3 < points.len() {
+                    all.push(Stroke { x1: points[i], y1: points[i + 1], x2: points[i + 2], y2: points[i + 3], width, color: c, round: true })
+                    i += 2
+                }
+            },
+            .Words { .. } => {},
+        }
+    }
+    let from: u64 = 0
+    while from < all.len() {
+        // A canvas doesn't keep the order between lines and triangles, so each gets its own.
+        let tri = all[from].third is .Some(_)
+        let most = if tri { TRIANGLES } else { STROKES }
+        let to = from
+        while to < all.len() && to - from < most && (all[to].third is .Some(_)) == tri { to += 1 }
+        v.canvas("shapes$first.$from", ui.Size { w, h }) { mut c, _t =>
+            for i in from..to {
+                let one = all[i]
+                let (a, b) = (ui.canvas.Pt.new(one.x1, one.y1), ui.canvas.Pt.new(one.x2, one.y2))
+                if one.third is .Some(p) { c.tri_solid(a, b, p, one.color, 0u32) }
+                else { c.line(a, b, ui.canvas.StrokeStyle { width: one.width, ink: one.color, caps: if one.round { ui.CAP_ROUND } else { 0u32 } }) }
+            }
+        }
+        from = to
+    }
+}
+
+/// Stands for every key, when the keyboard goes elsewhere.
+priv const ALL_KEYS: str = "*"
+
+/// A made panel's events, or none for what it doesn't take, which then works as anywhere else.
+pub fn events_of(e: ui.InputEvent, pressed: bool) -> Vec<panel.Event> {
+    match e.kind {
+        .Down { button, .. } => if button is .Left { [.Down { x: e.x, y: e.y }] } else { [] },
+        .Move => if pressed { [.Drag { x: e.x, y: e.y }] } else { [] },
+        .Up { .. } => if pressed { [.Up { x: e.x, y: e.y }] } else { [] },
+        .Cancel => if pressed { [.Up { x: e.x, y: e.y }] } else { [] },
+        .Wheel { dy, .. } => [.Wheel { dy }],
+        .Blur => [.Release { name: ALL_KEYS }],
+        .Text { text } => {
+            let name = std.text.ascii_lower_str(text)
+            if text.len() == 1 { [.Press { name }, .Typed { text: text.clone() }] } else { [.Typed { text: text.clone() }] }
+        },
+        .KeyUp { key } => { let name = key_name(key); if name.is_empty() { [] } else { [.Release { name }] } },
+        .Key { key, .. } => {
+            // Stop and Undo belong to Hemoglobin.
+            if key is .Escape || (e.mods.cmd && e.mods.shift) { return [] }
+            let name = key_name(key)
+            if name.is_empty() { return [] }
+            if key is .Space { return [.Press { name }, .Typed { text: " " }] }
+            if key is .Char { .. } { return if e.mods.cmd { [.Key { name: "ctrl+$name" }] } else { [] } }
+            [.Press { name: name.clone() }, .Key { name }]
+        },
+        _ => [],
+    }
+}
+
+fn key_name(key: ui.KeyIn) -> str {
+    match key {
+        .Space => "Space", .Enter => "Enter", .Backspace => "Backspace", .Delete => "Delete", .Left => "Left", .Right => "Right",
+        .Up => "Up", .Down => "Down", .Home => "Home", .End => "End", .PageUp => "PageUp", .PageDown => "PageDown",
+        .Char { ch } => {
+            if ch < 32 || ch > 126 { return "" }
+            let letter = std.bytes.Bytes.new()
+            letter.push_byte(ch.to_u8())
+            std.text.ascii_lower_str(letter.to_str() catch { std.Malformed { .. } => "" })
+        },
+        _ => "",
+    }
+}
+
+/// Keys held down, so that a game hears of each press and release once.
+pub struct Keys { pub held: Vec<str> = [] }
+
+/// Leaves out repeats, and turns the loss of the keyboard into releases.
+pub fn Keys.take(mut k: Keys, events: Vec<panel.Event>) -> Vec<panel.Event> {
+    let out: Vec<panel.Event> = []
+    for event in events {
+        if event is .Press { name } {
+            // The system repeats a held key.
+            if k.held.contains(name) { continue }
+            k.held.push(name.clone())
+        }
+        if event is .Release { name } {
+            let was = k.held.clone()
+            k.held.clear()
+            for one in was { if one == name || name == ALL_KEYS { out.push(.Release { name: one.clone() }) } else { k.held.push(one.clone()) } }
+            continue
+        }
+        out.push(event.clone())
+    }
+    out
+}

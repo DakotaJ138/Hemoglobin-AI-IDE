@@ -3,6 +3,7 @@ Package {
     version: "0.1.0"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "stage", source: .Path { path: "../stage" }, allow_ffi: true }
         Dep { name: "workspace", source: .Path { path: "../workspace" } }
         Dep { name: "protocol", source: .Path { path: "../protocol" } }
         Dep { name: "panel", source: .Path { path: "../panel" } }

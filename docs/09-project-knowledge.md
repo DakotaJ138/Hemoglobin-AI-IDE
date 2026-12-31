@@ -12,6 +12,12 @@ Conversations end. The project's understanding must not. Knowledge therefore liv
 
 If they disagree, records beat the index. Events show how a record came to be.
 
+## What is built
+
+One short Markdown file per record in `.hemoglobin/knowledge/`, meant to be shared with the project. Each says what kind it is and whether the user said it or Claude concluded it. New conversations and tasks start with this background, shortened if it is long, and both sessions can look up the rest with `knowledge_find`. The conversation can save, replace and remove records.
+
+Not built: the folders per kind, links between records, statuses, the separate index, and review of old records. The rest of this page is the design.
+
 ## Records
 
 ```text

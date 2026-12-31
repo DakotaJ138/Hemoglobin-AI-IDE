@@ -13,6 +13,8 @@ const BUILD_NS: u64 = 120_000_000_000
 /// Live text in panels is not brought up to date more often than this.
 const FEED_NS: u64 = 1_000_000_000
 const DRAW_NS: u64 = 8_000_000_000
+/// How long the person may take to choose a file.
+const CHOOSE_NS: u64 = 900_000_000_000
 
 /// A program that runs once for a result.
 linear struct Job {
@@ -29,6 +31,8 @@ enum JobKind {
     Check { task: u64 }
     /// Measuring a program, for the call that asked.
     Trial { call: Call }
+    /// Building a product as a program of its own.
+    Export { call: Call, e: core.Export }
 }
 
 /// A function call of Claude's that isn't answered yet.
@@ -42,7 +46,7 @@ struct Call {
 /// A call that waits for something from the Shell.
 struct Wait { call: Call, what: WaitFor, until: u64 }
 
-enum WaitFor { Drawn(str), Picture(str) }
+enum WaitFor { Drawn(str), Picture(str), File }
 
 fn stop_job(move j: Job) needs { std.sys.Process } {
     let Job { child, .. } = move j
@@ -107,7 +111,7 @@ fn find_claude() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
 fn now_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
 
 /// Runs until the window closes. Returns the program's exit status.
-fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, events.Failed } {
+fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, events.Failed } {
     let shell = Vec.new_linear<Child>()
     defer stop_all(move shell)
     shell.push_linear(start_shell(setup)?)
@@ -150,13 +154,18 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
                 },
                 .Looked { ok, window, area } => looked(mut s, mut claude, mut hand, mut waits, ok, window, area),
                 .Tune { id, values, first } => s.tuned(id, values, first),
+                .Give { path, loose } => s.give(path, loose),
+                .TakeBack => s.take_back(),
+                .Chosen { path, why } => chosen(mut s, mut claude, mut hand, mut waits, path, why),
                 .Handled { id, text, own } => s.note_handled(id, text, own),
                 .Say(words) => {
                     s.screen.draft = ""
-                    s.said(.Person, words)
+                    let (shown, told, pictures) = s.wrapped(words)
+                    s.said(.Person, shown)
+                    let new = s.session.is_empty() && claude.is_empty()
                     if claude.is_empty() && move start_session(setup, .Talk, s.session) is .Some(c) { claude.push_linear(move c) }
                     if !claude.is_empty() {
-                        claude[0].write(agents.say(with_news(mut s, words)))
+                        claude[0].write(agents.say_with("${if new { s.background() } else { "" }}${with_news(mut s, told)}", pictures))
                         s.show(.Busy(true))
                     } else {
                         s.said(.Note, "Claude Code isn't installed or didn't start. Install it, sign in once with the `claude` command, and try again.")
@@ -198,6 +207,11 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
                 stop_child(move child)
                 match kind {
                     .Panel { making, call } => built(mut s, mut claude, mut hand, mut waits, making, call, good, said),
+                    .Export { call, e } => {
+                        if good && !e.locked && (try export_step(setup, mut jobs, call, Export { locked: true, ..e.clone() })).is_ok() { continue }
+                        let (words, bad) = match exported(s, e, good, said) { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
+                        answer(mut s, mut claude, mut hand, call, words, bad)
+                    },
                     .Trial { call } => {
                         let (words, bad) = match trial_words(said) { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
                         answer(mut s, mut claude, mut hand, call, words, bad)
@@ -237,8 +251,7 @@ fn run(setup: Setup, mut s: State, mut log: events.Log) -> u8 needs { std.sys.Fs
         if shell[0].ended && !closing {
             let quick = std.sys.Clock.now() - shell_born < SHELL_LIFE_NS
             if quick {
-                std.sys.Stdio.eprintln("The window could not stay open. ${shell[0].complaint()}")
-                status = 1
+                status = problem("The window could not stay open. ${shell[0].complaint()}")
                 closing = true
             } else {
                 let next = start_shell(setup)?
@@ -363,10 +376,28 @@ fn looked(mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, mut waits:
             let missing = !id.is_empty() && area is .None
             let png: Option<str> = if ok && !missing { picture_of(path, window, area) } else { .None }
             std.sys.Fs.remove(path) ?? ()
-            if png is .Some(data) { give(mut s, mut claude, mut hand, old.call, agents.tool_picture(old.call.id, data), false) }
+            if png is .Some(data) { give(mut s, mut claude, mut hand, old.call, agents.tool_picture(old.call.id, data, ""), false) }
             else { answer(mut s, mut claude, mut hand, old.call, if missing { "There is no panel called '$id' in the window." } else { "The picture could not be taken." }, true) }
             return
         }
+    }
+}
+
+/// The person chose a file, or not, after Claude asked for one.
+fn chosen(mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>, mut waits: Vec<Wait>, path: str, why: str) needs { std.sys.Fs } {
+    for i in 0..waits.len() {
+        if !(waits[i].what is .File) { continue }
+        let old = waits.remove(i) catch { NotFound { .. } => return }
+        let taken: Result<Gift, str> = if path.is_empty() { .Err(why.clone()) } else { take_file(s.at, path, false) }
+        match taken {
+            .Err(reason) => answer(mut s, mut claude, mut hand, old.call, reason, true),
+            .Ok(g) => {
+                let words = "The person gave you ${g.path}."
+                if g.png.is_empty() { answer(mut s, mut claude, mut hand, old.call, words, false) }
+                else { give(mut s, mut claude, mut hand, old.call, agents.tool_picture(old.call.id, g.png, words), false) }
+            },
+        }
+        return
     }
 }
 
@@ -379,6 +410,17 @@ fn serve(setup: Setup, mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child
             let folder = agents.text_of(arguments, "folder")
             if folder.is_empty() { "Give the product's folder." } else { make(setup, mut s, mut jobs, id, agents.text_of(arguments, "title"), "", folder, "", .Some(call.clone())) }
         },
+        "knowledge_save" => {
+            let (words, failed) = match s.remember(arguments, today()) { .Ok(t) => (t.clone(), false), .Err(t) => (t.clone(), true) }
+            answer(mut s, mut claude, mut hand, call, words, failed)
+            ""
+        },
+        "ask_file" => {
+            waits.push(Wait { call: call.clone(), what: .File, until: std.sys.Clock.now() + CHOOSE_NS })
+            s.to_shell.push(.Choose { why: agents.text_of(arguments, "why") })
+            ""
+        },
+        "product_export" => start_export(setup, mut s, mut jobs, call.clone(), id),
         "product_try" => start_trial(setup, mut s, mut jobs, call.clone(), arguments),
         "look" => {
             waits.push(Wait { call: call.clone(), what: .Picture(id.clone()), until: std.sys.Clock.now() + DRAW_NS })
@@ -430,11 +472,18 @@ fn hear(setup: Setup, mut s: State, mut claude: Vec<Child>, mut hand: Vec<Child>
     }
 }
 
+/// Says why it can't go on. On Windows it has no console, so it is also left in a file in the project.
+fn problem(why: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env } {
+    std.sys.Stdio.eprintln(why)
+    std.sys.write_text(std.path.join(std.sys.Env.arg(0) ?? ".", "hemoglobin-problem.txt"), "$why\n") ?? ()
+    1
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         try { start()? } catch {
-            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Hemoglobin can't start: $path: $kind"); 1 },
-            e => { std.sys.Stdio.eprintln("Hemoglobin can't open its record of this project. Is it already open in another window? ($e)"); 1 },
+            std.sys.IoError { path, kind } => problem("Hemoglobin can't start: $path: $kind"),
+            e => problem("Hemoglobin can't open its record of this project. Is it already open in another window? ($e)"),
         }
     }
 }
@@ -477,6 +526,8 @@ fn start() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Std
         folder: folder.clone(), panels: std.path.join(home, "panels"), local: local.clone(), kit: find_kit(here)
         blood: std.sys.which("blood", .BinaryOnly) ?? ""
     }
+    // Works for every project, whatever its own settings.
+    std.sys.write_text(std.path.join(local, ".gitignore"), "*\n")?
     share_kit(at)
     let setup = Setup { folder: folder.clone(), shell: std.path.join_in(std.path.host_flavor(), here, name), claude: find_claude(), at, root: whole(folder), plain_env: plain_env() }
     let s = State.new(std.path.join(home, "layouts"), setup.at, checkpoints.Saves { git: std.sys.which("git", .BinaryOnly) ?? "", folder: folder.clone() })

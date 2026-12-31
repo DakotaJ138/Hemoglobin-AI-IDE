@@ -1,0 +1,95 @@
+/// Runs a product as a program of its own, without Hemoglobin: one window, and what it kept from last time.
+namespace alone
+
+const SAVE_NS: u64 = 5_000_000_000
+const BEHIND_NS: u64 = 100_000_000
+
+enum Msg { Begin, Did(Vec<panel.Event>), Redraw }
+
+struct Shown {
+    marks: Vec<panel.Mark> = []
+    pressed: bool = false
+    keys: stage.Keys = stage.Keys {}
+    did: Vec<panel.Event> = []
+}
+
+fn colors() -> panel.Colors { panel.Colors { accent: "#dc1f3a", surface: "#1a1c20", text: "#eceef2", muted: "#9ea0a5" } }
+
+fn face() -> ui.Id { ui.key("window").child("face") }
+
+fn view(a: Shown, mut v: ui.View<Msg>) {
+    let (w, h) = (v.width(), v.height())
+    let back = v.style(ui.Style { bg: .Some(stage.color(colors().surface)), clip_children: true })
+    v.col("window", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.stack("face", ui.Box { w: .Fixed(w), h: .Fixed(h), style: back }) { mut v => stage.show(a.marks, w, h, mut v) }
+        let pressed = a.pressed
+        v.on_input() { move e => { let events = stage.events_of(e, pressed); if events.is_empty() { .Pass } else { .Send(.Did(events)) } } }
+    }
+}
+
+fn heard(mut a: Shown, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Begin => cmds.focus(face()),
+        .Did(events) => for e in a.keys.take(events) {
+            if e is .Down { .. } { a.pressed = true }
+            if e is .Up { .. } { a.pressed = false }
+            a.did.push(e.clone())
+        },
+        .Redraw => {},
+    }
+}
+
+/// `keep` is the file its state is kept in.
+pub fn run<S: std.Json + std.Clone + std.Storable>(title: str, keep: str, first: S, draw: |S, mut panel.Picture| -> (), on: |mut S, panel.Event| -> ()) needs { ui.WindowHost, std.sys.Fs, std.sys.Clock } {
+    let s = first.clone()
+    let own = panel.tune_of(std.json.encode(s))
+    let kept = std.sys.Fs.read_text(keep) ?? ""
+    let before = if own.is_empty() { kept.clone() } else { match panel.with_tune(kept, own) { .Ok(x) => x.clone(), .Err(_) => kept.clone() } }
+    if (try std.json.decode<S>(before)).ok() is .Some(old) { s = old }
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    r.set_idle_wait_ms(8)
+    let a = Shown {}
+    let room: (f32, f32) = (0.0, 0.0)
+    let due: u64 = 0
+    let saved = std.sys.Clock.now()
+    loop {
+        let now = std.sys.Clock.now()
+        let size = room
+        if r.find_slot(ui.app.MAIN) is .Some(ix) {
+            if move r.take_slot(ix) is .Some(slot) {
+                if slot.session.scene.rect_of(ui.key("window")) is .Some(area) { size = (area.w, area.h) }
+                r.restore_slot(ix, move slot)
+            }
+        }
+        let fresh = false
+        if size != room {
+            if room.0 == 0.0 { let _ = r.send(mut a, ui.app.MAIN, .Begin, heard) }
+            room = size
+            on(mut s, .Room { w: room.0, h: room.1 })
+            fresh = true
+        }
+        for e in a.did { on(mut s, e); fresh = true }
+        a.did.clear()
+        for _ in 0..5u64 {
+            if due != 0 && now >= due { on(mut s, .Tick); fresh = true } else if !fresh { break }
+            let p = panel.Picture { w: room.0, h: room.1, colors: colors() }
+            draw(s, mut p)
+            let step = p.again_ms.to_u64() * 1_000_000
+            // Time in the program runs like time outside it, also when the window is slow.
+            if step == 0 { due = 0 } else if due == 0 || now > due + BEHIND_NS { due = now + step } else if now >= due { due += step }
+            a.marks = p.marks.clone()
+            if due == 0 || now < due { break }
+        }
+        if fresh { let _ = r.send(mut a, ui.app.MAIN, .Redraw, heard) }
+        if now - saved > SAVE_NS { saved = now; save(keep, mut kept, std.json.encode(s)) }
+        if !r.next(mut a, { _a, mut sh => sh.window(ui.app.MAIN, title, 1000.0, 700.0) }, { _id, a, mut v => view(a, mut v) }, heard) { break }
+    }
+    save(keep, mut kept, std.json.encode(s))
+}
+
+fn save(path: str, mut kept: str, now: str) needs { std.sys.Fs } {
+    if now == kept { return }
+    std.sys.write_text(path, now) ?? ()
+    kept = now.clone()
+}

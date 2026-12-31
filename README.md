@@ -2,7 +2,7 @@
 
 An AI-first development environment, written mainly in [Blood](https://github.com/anomalyco/blood). Claude operates it. The human directs it. Conversation is the main interface, and the workspace changes shape on request.
 
-This folder is the design only. No application code exists yet.
+The design is in `docs/`, the code in `apps/` and `modules/`.
 
 ## The short version
 
@@ -34,6 +34,9 @@ On Linux, leave out `.exe`. Escape stops everything, Ctrl+Shift+Z undoes the las
 - "Build me a program that ...": a worker starts on it while you go on talking. "Wait", "do it differently" and "carry on" work at any time.
 - "Make me a little game where a car drives over hills": it runs in the window and is updated as Claude works. Play it, grab things, then say how it feels: "too bouncy". Claude knows what you did.
 - "Show me the force on the wheels while I play": a live graph beside it.
+- "Remember that I like soft suspension": it is written down in the project and known in every later conversation.
+- Paste a screenshot or a file into the message box with Ctrl+V: it goes with your next message.
+- "Give me the program": the product becomes a file in `build/` that runs without Hemoglobin. It still needs whatever Blood's window library needs on that computer.
 - "Show me what it is changing", "show me the log".
 
 Claude asks in a yellow bar before it does anything risky. What comes next is in the [roadmap](docs/13-roadmap.md).

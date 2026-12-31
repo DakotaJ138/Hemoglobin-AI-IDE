@@ -27,3 +27,26 @@ test "Claude reshapes, saves, undoes and loads, and a restart brings it all back
         assert again.screen.doc.root.children.len() == 2
     }
 }
+
+test "what is put on record is found, and files given come along" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("recall")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let s = core.State.new("", core.Places { folder: dir.path().clone(), panels: "", local: dir.join(".hemoglobin/local")?, kit: "", blood: "" }, checkpoints.Saves { git: "", folder: "" })
+        assert s.background().is_empty()
+        let from = dir.join("my hill (1).txt")?
+        std.sys.write_text(from, "steep")?
+        s.give(from, false)
+        s.give(dir.join("none")?, false)
+        assert s.screen.given == ["my-hill--1-.txt"] && s.screen.messages.len() == 1
+        let (shown, told, pictures) = s.wrapped("This hill")
+        assert shown == "This hill\n[my-hill--1-.txt]" && told.contains(".hemoglobin/local/given/my-hill--1-.txt") && pictures.is_empty() && s.gifts.is_empty()
+        s.said(.Person, shown)
+        assert s.remember(args(r#"{"kind":"reference","title":"The hill","text":"Its shape.","said_by":"person","file":".hemoglobin/local/given/my-hill--1-.txt"}"#), "2026-12-31").is_ok()
+        assert std.sys.Fs.read_text(dir.join(".hemoglobin/knowledge/references/my-hill--1-.txt")?)? == "steep"
+        assert s.remember(args(r#"{"kind":"reference","title":"x","text":"y","said_by":"person","file":"../secret"}"#), "") is .Err(_)
+        assert s.recall("what about that hill?") is .Ok(t) && t.starts_with("reference-the-hill, 2026-12-31, said by the person") && t.contains("Earlier, the person: This hill")
+        assert s.background().contains("reference-the-hill")
+        assert s.call("knowledge_remove", args(r#"{"id":"reference-the-hill"}"#)).is_ok() && s.background().is_empty()
+    }
+}

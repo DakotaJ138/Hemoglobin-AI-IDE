@@ -113,30 +113,18 @@ priv fn check_panel(p: Panel, shown: bool, mut ids: Set<str>, mut talks: u64) fa
     for c in p.children { check_panel(c, visible, mut ids, mut talks)? }
 }
 
-pub fn parse_color(text: str) -> Option<(u8, u8, u8)> {
-    let b = std.bytes.of_str(text)
-    if b.len() != 7 || b[0] != '#' { return .None }
-    let out: [u8; 3] = [0, 0, 0]
-    for i in 1..7u64 {
-        let c = b[i]
-        let d: u8 = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { return .None }
-        out[(i - 1) / 2] = out[(i - 1) / 2] * 16 + d
-    }
-    .Some((out[0], out[1], out[2]))
-}
-
 /// Roughly how bright a color is, 0 to 255.
 priv fn brightness(c: (u8, u8, u8)) -> u32 { (c.0.to_u32() * 299 + c.1.to_u32() * 587 + c.2.to_u32() * 114) / 1000 }
 
 priv fn check_look(look: Look) fails { Refused } {
     for (name, value) in [("accent", look.accent.clone()), ("background", look.background.clone()), ("surface", look.surface.clone()), ("text", look.text.clone())] {
-        if parse_color(value) is .None { fail Refused { reason: "$name is '$value'. Write colors like #1a2b3c." } }
+        if panel.parse_color(value) is .None { fail Refused { reason: "$name is '$value'. Write colors like #1a2b3c." } }
     }
     if look.font_size < 11 || look.font_size > 32 { fail Refused { reason: "font_size must be 11 to 32." } }
     if look.gap > 40 { fail Refused { reason: "gap must be 0 to 40." } }
-    let ink = brightness(parse_color(look.text) ?? (0, 0, 0))
+    let ink = brightness(panel.parse_color(look.text) ?? (0, 0, 0))
     for behind in [look.background.clone(), look.surface.clone()] {
-        let under = brightness(parse_color(behind) ?? (0, 0, 0))
+        let under = brightness(panel.parse_color(behind) ?? (0, 0, 0))
         let gap = if ink > under { ink - under } else { under - ink }
         if gap < 90 { fail Refused { reason: "Text ${look.text} is too close to $behind to read." } }
     }

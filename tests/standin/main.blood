@@ -133,14 +133,14 @@ fn done_of(project: str, set: u64) -> u64 needs { std.sys.Fs } {
 }
 
 /// Writes the car game file by file, shows it, measures it and reports.
-fn build_game(fd: std.os.Fd, at: Here, last: str) needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
+fn build_game(fd: std.os.Fd, at: Here, body: str, last: str) needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
     for file in ["workspace.blood", "game/package.blood", "game/game.blood", "game/game_tests.blood"] {
         if std.sys.Fs.exists(std.path.join(at.project, file)) ?? false { continue }
         write_file(fd, at, file, std.sys.Fs.read_text(std.path.join(at.car, file)) ?? "")?
         return
     }
     if last.contains("It is running in the window") { tool(fd, "mcp__hemoglobin__product_try", r#"{"id":"game","watch":["y","tune.spring"],"runs":[{},{"spring":60}],"seconds":3}"#)?; return }
-    if last.contains("Run 2 with") && last.contains("lowest") { tool(fd, "mcp__hemoglobin__task_report", r#"{"state":"ready","note":"The car drives."}"#)?; return }
+    if last.contains("Run 2 with") && last.contains("lowest") { tool(fd, "mcp__hemoglobin__task_report", if body.contains("It should float") { r#"{"state":"ready","note":"The car floats, as you want."}"# } else { r#"{"state":"ready","note":"The car drives."}"# })?; return }
     if last.contains("is_error\":true") { tool(fd, "mcp__hemoglobin__task_report", "{\"state\":\"stuck\",\"note\":${std.json.encode(last)}}")?; return }
     tool(fd, "mcp__hemoglobin__product_show", r#"{"id":"game","title":"Car","folder":"game"}"#)?
 }
@@ -165,7 +165,7 @@ fn work(fd: std.os.Fd, at: Here, body: str, last: str) needs { std.sys.Net, std.
         tool(fd, "Bash", r#"{"command":"npm install cowsay","description":"Install"}"#)?
         return
     }
-    if body.contains("Build the car game") { build_game(fd, at, last)?; return }
+    if body.contains("Build the car game") { build_game(fd, at, body, last)?; return }
     if body.contains("Make the springs soft") { soften(fd, at)?; return }
     let project = at.project
     let set = number_after(body, "for set ")
@@ -192,6 +192,10 @@ fn answer(fd: std.os.Fd, at: Here, body: str) needs { std.sys.Net, std.tasks.Tas
         return
     }
     if last.contains("Running now with") { words(fd, 1, 0, "Softer now.")?; return }
+    if last.contains("Give me the program") && !last.contains("tool_result") { tool(fd, "mcp__hemoglobin__product_export", r#"{"id":"game"}"#)?; return }
+    if last.contains("a program of its own that runs") { words(fd, 1, 0, "It is in build.")?; return }
+    if last.contains("Remember: it should float") && !last.contains("tool_result") { tool(fd, "mcp__hemoglobin__knowledge_save", r#"{"kind":"preference","title":"Soft ride","text":"It should float.","said_by":"person"}"#)?; return }
+    if last.contains("On record as") { words(fd, 1, 0, "I'll remember that.")?; return }
     if last.contains("Show me the force") && !last.contains("tool_result") { tool(fd, "mcp__hemoglobin__panel_make", "{\"id\":\"force\",\"title\":\"Force\",\"from\":\"state:game\",\"source\":${std.json.encode(GRAPH)}}")?; return }
     if last.contains("Keep that") && !last.contains("tool_result") { tool(fd, "mcp__hemoglobin__task_create", r#"{"title":"Soft springs","goal":"Make the springs soft","check":["blood","test","game"]}"#)?; return }
     if last.contains("Pause task ") && !last.contains("tool_result") { tool(fd, "mcp__hemoglobin__task_pause", "{\"id\":${number_after(last, "Pause task ")}}")?; return }

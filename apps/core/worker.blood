@@ -101,7 +101,7 @@ fn start_next(setup: Setup, mut s: State, mut hand: Vec<Child>, mut shift: Shift
         return
     }
     s.screen.work.list[at].limit = t.tokens + tasks.ALLOWANCE
-    hand[0].write(agents.say(brief(t, fresh, changed)))
+    hand[0].write(agents.say("${if fresh { s.background() } else { "" }}${brief(t, fresh, changed)}"))
     s.hand_no += 1
     shift = Shift { task: t.id }
     let _ = s.phase(at, .Active)

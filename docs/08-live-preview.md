@@ -20,7 +20,9 @@ Previews run in separate processes. A crash in the user's game cannot take down 
 - **Any made panel can follow a product's state** about ten times a second, for a graph of forces or a readout of speed.
 - It can't use files, network or other programs. The compiler refuses it otherwise.
 
-**Not built:** a product running outside Hemoglobin as a program of its own, sound, images and 3D, touch and game controllers, time controls, a second window. The rest of this page is the design these come from.
+**A program of its own.** `product_export` builds the same product with a small window runner and puts it in `build/` in the project, where git ignores it. It keeps its state between runs. It takes about 15 seconds on our Linux machine.
+
+**Not built:** sound, images and 3D, touch and game controllers, time controls, a second window. The rest of this page is the design these come from.
 
 ## Use the fastest method that works
 

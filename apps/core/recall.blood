@@ -1,0 +1,68 @@
+/// What the project knows: putting it on record, finding it, and telling new sessions.
+namespace core
+
+const MOST_FOUND: u64 = 8
+
+/// Today, as in 2026-12-31.
+fn today() -> str needs { std.sys.Clock } {
+    let text = std.time.format_rfc3339(std.sys.Clock.wall())
+    text[0..10].clone()
+}
+
+fn State.shelf(s: State) -> knowledge.Shelf { knowledge.Shelf { folder: std.path.join(s.at.folder, ".hemoglobin/knowledge") } }
+
+/// What a session without a past should know, or empty.
+pub fn State.background(s: State) -> str needs { std.sys.Fs } {
+    let told = knowledge.told(s.shelf().all())
+    if told.is_empty() { "" } else { "[On record about this project:\n$told]\n" }
+}
+
+pub fn State.remember(mut s: State, arguments: std.json.Value, date: str) -> Result<str, str> needs { std.sys.Fs } {
+    try {
+        let text = agents.text_of(arguments, "text")
+        let file = agents.text_of(arguments, "file")
+        if !file.is_empty() { text = "$text\n\nFile: ${s.keep_file(file)?}" }
+        let r = knowledge.record(agents.text_of(arguments, "kind"), agents.text_of(arguments, "title"), text, agents.text_of(arguments, "said_by") == "person", date)?
+        s.shelf().save(r, agents.text_of(arguments, "replaces"))?
+        .Ok("On record as ${r.id}${if r.status == .Proposed { ", as your guess until the person confirms it" } else { "" }}.")
+    } catch { knowledge.Refused { reason } => .Err(reason.clone()) }
+}
+
+/// Copies a given file to where it is shared with the project.
+fn State.keep_file(s: State, file: str) -> str needs { std.sys.Fs } fails { knowledge.Refused } {
+    let name = std.path.file_name(file) ?? ""
+    if file != ".hemoglobin/local/given/$name" { fail knowledge.Refused { reason: "`file` must be one the person gave you, as .hemoglobin/local/given/NAME." } }
+    let dir = std.path.join(s.shelf().folder, "references")
+    try {
+        let bytes = std.sys.Fs.read(std.path.join(given_dir(s.at), name))?
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write(std.path.join(dir, name), bytes)?
+    } catch { std.sys.IoError { path, kind } => fail knowledge.Refused { reason: "$path: $kind" } }
+    ".hemoglobin/knowledge/references/$name"
+}
+
+/// Records and earlier words that fit, best first.
+pub fn State.recall(s: State, query: str) -> Result<str, str> needs { std.sys.Fs } {
+    let words = knowledge.words_of(query)
+    if words.is_empty() { return .Err("Search with a few words of three letters or more.") }
+    let found: Vec<(u64, str)> = []
+    for r in s.shelf().all() {
+        // An id asks for exactly that record.
+        let n = if query.trim() == r.id { 1000 } else { knowledge.fit(words, "${r.id} ${r.title} ${r.text}") * 3 }
+        if n > 0 { found.push((n, "${r.id}, ${r.date}, ${if r.from_person { "said by the person" } else { "concluded by you" }}${match r.status { .Accepted => "", .Proposed => ", not confirmed", .Replaced => ", replaced since" }}:\n${r.title}\n${r.text}")) }
+    }
+    for i in 0..s.screen.messages.len() {
+        let m = s.screen.messages[s.screen.messages.len() - 1 - i]
+        if m.by == .Note { continue }
+        let n = knowledge.fit(words, m.text)
+        if n > 0 { found.push((n, "Earlier, ${if m.by == .Person { "the person" } else { "you" }}: ${if m.text.len() > 400 { "${m.text[0..m.text.floor_char_boundary(400)]}..." } else { m.text.clone() }}")) }
+    }
+    let out: Vec<str> = []
+    while out.len() < MOST_FOUND && !found.is_empty() {
+        let best: u64 = 0
+        for i in 0..found.len() { if found[i].0 > found[best].0 { best = i } }
+        out.push(found[best].1.clone())
+        let _ = try found.remove(best)
+    }
+    if out.is_empty() { .Err("Nothing on record or said earlier fits '$query'.") } else { .Ok(std.text.join(out, "\n\n")) }
+}

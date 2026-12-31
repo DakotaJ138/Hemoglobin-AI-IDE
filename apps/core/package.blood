@@ -2,6 +2,8 @@ Package {
     name: "core"
     version: "0.1.0"
     entry: "core.main"
+    // Without a console window beside the real one.
+    ffi: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } }
     deps: [
         Dep { name: "workspace", source: .Path { path: "../../modules/workspace" } }
         Dep { name: "protocol", source: .Path { path: "../../modules/protocol" } }
@@ -10,6 +12,7 @@ Package {
         Dep { name: "panel", source: .Path { path: "../../modules/panel" } }
         Dep { name: "tasks", source: .Path { path: "../../modules/tasks" } }
         Dep { name: "policy", source: .Path { path: "../../modules/policy" } }
+        Dep { name: "knowledge", source: .Path { path: "../../modules/knowledge" } }
         Dep { name: "checkpoints", source: .Path { path: "../../modules/checkpoints" } }
         Dep { name: "image", source: .Blood }
     ]

@@ -1,0 +1,81 @@
+/// Files the person gives Claude. They are kept with Hemoglobin's own data, which isn't shared with
+/// the project; only what is worth remembering is put on record.
+namespace core
+
+const MOST_GIVEN: u64 = 100_000_000
+/// Large enough to read small writing in a picture.
+const GIVEN_PIXELS: u32 = 1400
+
+/// A given file: where it is from the project's folder, and as a picture if it is one.
+pub struct Gift { pub path: str, pub png: str = "" }
+
+fn given_dir(at: Places) -> str { std.path.join(at.local, "given") }
+
+/// A plain name for the file, not yet used in `dir`.
+fn free_name(dir: str, path: str) -> str needs { std.sys.Fs } {
+    let name = std.path.file_name_in(std.path.host_flavor(), path) ?? "file"
+    let clean = ""
+    for c in name.chars() {
+        let plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_'
+        if plain { clean.push_char(c) } else { clean.push("-") }
+    }
+    while clean.starts_with(".") || clean.starts_with("-") { clean = "${clean[1..clean.len()]}" }
+    if clean.is_empty() { clean = "file" }
+    let out = clean.clone()
+    let n: u64 = 2
+    while std.sys.Fs.exists(std.path.join(dir, out)) ?? false { out = "$n-$clean"; n += 1 }
+    out
+}
+
+/// Takes a copy of a file. The reason when it can't.
+fn take_file(at: Places, path: str, loose: bool) -> Result<Gift, str> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } => return .Err("'$path' can't be read: $kind. Folders can't be given, only files.") }
+    if bytes.len() > MOST_GIVEN { return .Err("'$path' is too large to give.") }
+    let dir = given_dir(at)
+    let name = free_name(dir, path)
+    try { std.sys.Fs.make_dir_all(dir)?; std.sys.Fs.write(std.path.join(dir, name), bytes)? } catch { std.sys.IoError { path: at_path, kind } => return .Err("It could not be kept: $at_path: $kind") }
+    if loose { std.sys.Fs.remove(path) ?? () }
+    let png = ""
+    if (try image.decode(bytes.view_of(), image.Caps.default())).ok() is .Some(picture) { png = as_png(picture, GIVEN_PIXELS) ?? "" }
+    .Ok(Gift { path: ".hemoglobin/local/given/$name", png })
+}
+
+fn name_of(g: Gift) -> str { std.path.file_name(g.path) ?? "" }
+
+/// Adds a file to the person's next message.
+fn State.give(mut s: State, path: str, loose: bool) needs { std.sys.Fs } {
+    match take_file(s.at, path, loose) {
+        .Ok(g) => { s.gifts.push(g.clone()); s.show_gifts() },
+        .Err(why) => s.said(.Note, why),
+    }
+}
+
+fn State.show_gifts(mut s: State) {
+    let names: Vec<str> = []
+    for g in s.gifts { names.push(name_of(g)) }
+    s.show(.Given(names))
+}
+
+/// Forgets files that weren't sent.
+fn State.take_back(mut s: State) needs { std.sys.Fs } {
+    for g in s.gifts { std.sys.Fs.remove(std.path.join(given_dir(s.at), name_of(g))) ?? () }
+    s.gifts.clear()
+    s.show_gifts()
+}
+
+/// The person's words with their files, for the window and for Claude, and the pictures among them.
+fn State.wrapped(mut s: State, words: str) -> (str, str, Vec<str>) {
+    if s.gifts.is_empty() { return (words.clone(), words.clone(), []) }
+    let names: Vec<str> = []
+    let paths: Vec<str> = []
+    let pictures: Vec<str> = []
+    for g in s.gifts {
+        names.push(name_of(g))
+        paths.push("${g.path}${if g.png.is_empty() { "" } else { " (shown to you)" }}")
+        if !g.png.is_empty() { pictures.push(g.png.clone()) }
+    }
+    s.gifts.clear()
+    s.show_gifts()
+    let gap = if words.is_empty() { "" } else { "\n" }
+    ("$words$gap[${std.text.join(names, ", ")}]", "$words$gap[The person gave you: ${std.text.join(paths, ", ")}]", pictures)
+}

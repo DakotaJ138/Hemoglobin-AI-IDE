@@ -50,6 +50,9 @@ fn game_of(s: protocol.Screen) -> protocol.Made {
     protocol.Made { id: "" }
 }
 
+/// The smallest picture there is.
+const DOT: str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
 /// One life of the window. Returns the line for the journal.
 fn act(life: u64, journal: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Wrong } {
     let p = Pipe { lines: panel.Lines.new(), waiting: [], screen: protocol.Screen { doc: workspace.Document.starting() }, partials: 0, journal: journal.clone() }
@@ -101,12 +104,26 @@ fn act(life: u64, journal: str) -> str needs { std.sys.Stdio, std.sys.Fs, std.sy
     p.tell(.Running("board"))
     p.until("the panel in the window") { _, m => idle(m) }?
     need(last_text(p.screen) == "Your whiteboard is ready." && p.screen.doc.root.find("board") is .Some(_), "the panel is in the window, not '${last_text(p.screen)}'")?
+    p.tell(.Say("Remember: it should float"))
+    p.until("a record") { _, m => idle(m) }?
+    need(last_text(p.screen) == "I'll remember that.", "it is on record, not '${last_text(p.screen)}'")?
+    let sketch = "$journal.sketch.png"
+    let dot: [u8; 100] = [0; 100]
+    let n = std.enc.base64_decode_into(std.bytes.of_str(DOT).view_of(), .Standard, mut dot) ?? 0
+    let bytes: Vec<u8> = []
+    for i in 0..n { bytes.push(dot[i]) }
+    std.sys.Fs.write(sketch, bytes) ?? ()
+    p.tell(.Give { path: sketch, loose: false })
+    p.until("the sketch in the message") { p, _ => p.screen.given.len() == 1 }?
+    p.tell(.Say("What is this?"))
+    p.until("an answer about the picture") { _, m => idle(m) }?
+    need(last_text(p.screen) == "I see your drawing." && p.screen.given.is_empty(), "Claude gets the picture, not '${last_text(p.screen)}'")?
     p.tell(.Say("Make me a game"))
     p.until("the game in the window") { p, m => m is .Made(g) && g.id == "game" && !g.program.is_empty() }?
     p.tell(.Running("game"))
     p.tell(.Tune { id: "game", values: r#"{"spring":90.0,"damping":3.0,"power":6.0}"#, first: true })
     p.until("the game being done") { p, _ => p.screen.work.list.len() == 2 && p.screen.work.list[1].phase is .Completed | .Paused | .Failed }?
-    need(p.screen.work.list[1].phase == .Completed, "the game passes its check: ${p.screen.work.list[1].note}")?
+    need(p.screen.work.list[1].phase == .Completed && p.screen.work.list[1].note.contains("floats"), "the game passes its check: ${p.screen.work.list[1].note}")?
     p.tell(.Handled { id: "game", text: "lifted the car 1.2 m and dropped it, it bounced 4 times", own: true })
     p.tell(.Say("Too bouncy"))
     p.until("softer springs in the running game") { _, m => m is .Tune { id, values } && id == "game" && values.contains("60") && values.contains("damping") }?

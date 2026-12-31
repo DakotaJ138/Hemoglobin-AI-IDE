@@ -25,6 +25,8 @@ pub struct State {
     /// Why a check could not even start.
     failed_start: str = ""
     pub tunings: Vec<Tuning> = []
+    /// Files that go to Claude with the person's next message.
+    pub gifts: Vec<Gift> = []
     /// What the person did in running programs since their last words.
     pub handled: Vec<(str, str)> = []
     /// Which version of its files each product was last built from.

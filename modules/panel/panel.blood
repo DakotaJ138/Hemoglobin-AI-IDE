@@ -227,3 +227,16 @@ pub fn same_start(a: Vec<Mark>, b: Vec<Mark>) -> u64 {
     while n < a.len() && n < b.len() && a[n] == b[n] { n += 1 }
     n
 }
+
+/// The parts of a color written like #1a2b3c.
+pub fn parse_color(text: str) -> Option<(u8, u8, u8)> {
+    let b = std.bytes.of_str(text)
+    if b.len() != 7 || b[0] != '#' { return .None }
+    let out: [u8; 3] = [0, 0, 0]
+    for i in 1..7u64 {
+        let c = b[i]
+        let d: u8 = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { return .None }
+        out[(i - 1) / 2] = out[(i - 1) / 2] * 16 + d
+    }
+    .Some((out[0], out[1], out[2]))
+}

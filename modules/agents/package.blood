@@ -1,5 +1,5 @@
 Package {
     name: "agents"
     version: "0.1.0"
-    deps: [Dep { name: "workspace", source: .Path { path: "../workspace" } }]
+    deps: [Dep { name: "workspace", source: .Path { path: "../workspace" } }, Dep { name: "knowledge", source: .Path { path: "../knowledge" } }]
 }

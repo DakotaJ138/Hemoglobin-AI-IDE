@@ -13,6 +13,11 @@ pub fn State.call(mut s: State, name: str, arguments: std.json.Value) -> Result<
         },
         "workspace_undo" => if s.undo() { .Ok("Undone. The workspace is at version ${s.desk.now.version}.") } else { .Err("There is nothing to undo.") },
         "panel_read" => s.read_made(agents.text_of(arguments, "id")),
+        "knowledge_find" => s.recall(agents.text_of(arguments, "words")),
+        "knowledge_remove" => {
+            let id = agents.text_of(arguments, "id")
+            try { s.shelf().remove(id)?; .Ok("'$id' is off the record.") } catch { knowledge.Refused { reason } => .Err(reason.clone()) }
+        },
         "product_tune" => {
             let values = if arguments.get_view("values") is .Some(v) { v.to_owned() } else { std.json.object().finish() }
             s.tune(agents.text_of(arguments, "id"), values)
@@ -76,8 +81,13 @@ pub fn task_words(name: str, arguments: std.json.Value) -> str {
         "task_cancel" => "Cancelling a task",
         "panel_make" => "Making ${agents.text_of(arguments, "title")}",
         "product_show" => "Showing ${agents.text_of(arguments, "title")}",
+        "product_export" => "Making a program of its own",
         "product_tune" => "Trying other values",
         "product_try" => "Measuring ${agents.text_of(arguments, "id")}",
+        "knowledge_save" => "Remembering ${agents.text_of(arguments, "title")}",
+        "knowledge_find" => "Looking for ${agents.text_of(arguments, "words")}",
+        "knowledge_remove" => "Forgetting ${agents.text_of(arguments, "id")}",
+        "ask_file" => "Asking you for a file",
         "panel_read" => "Reading ${agents.text_of(arguments, "id")}",
         "look" => "Looking at the window",
         "layout_list" => "Listing saved layouts",

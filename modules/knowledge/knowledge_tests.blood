@@ -1,0 +1,31 @@
+namespace knowledge.knowledge_tests
+
+test "a record survives its file, and a new one takes the place of an old one" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("knowledge")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let shelf = knowledge.Shelf { folder: dir.join("k")? }
+        let stiff = knowledge.record("decision", "Stiff springs!", "Feels sporty.\n\nKind: none", true, "2026-12-30")?
+        shelf.save(stiff, "")?
+        assert shelf.all() == [stiff.clone()]
+        let soft = knowledge.record("decision", "Soft springs", "It should float.", true, "2026-12-31")?
+        shelf.save(soft, stiff.id)?
+        shelf.save(knowledge.record("preference", "Dark colors", "Seems to like them.", false, "2026-12-31")?, "")?
+        let told = knowledge.told(shelf.all())
+        assert told.contains("Dark colors (your guess, not confirmed): Seems to like them.") && told.contains("decision-soft-springs: Soft springs") && !told.contains("stiff")
+        shelf.remove("preference-dark-colors")?
+        assert shelf.all().len() == 2
+        assert (try shelf.remove("../x")).is_err()
+    }
+}
+
+test "what doesn't belong on record is refused" {
+    assert (try knowledge.record("mood", "x", "y", true, "")).is_err()
+    assert (try knowledge.record("decision", "Key", "sk-ant-abc", true, "")).is_err()
+    assert (try knowledge.record("decision", "!!", "y", true, "")).is_err()
+}
+
+test "a file written by hand is read" {
+    let r = knowledge.read("brief-game", "# A calm game\r\n\r\nFor tired people.\r\n")
+    assert r.kind == "brief" && r.title == "A calm game" && r.text == "For tired people." && r.status == .Accepted
+}

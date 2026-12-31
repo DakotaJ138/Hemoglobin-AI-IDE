@@ -9,6 +9,8 @@ pub enum Msg {
     Stop
     Undo
     Answer { id: u64, reply: protocol.Reply }
+    Paste
+    TakeBack
     /// Typing paused, so a layout that was waiting may appear.
     Settle
     /// The person did something in a made panel.
@@ -27,7 +29,7 @@ struct Paint {
 }
 
 fn color(text: str) -> ui.Color {
-    let (r, g, b) = workspace.parse_color(text) ?? (128, 128, 128)
+    let (r, g, b) = panel.parse_color(text) ?? (128, 128, 128)
     ui.Color.srgb(r, g, b, 1.0)
 }
 
@@ -196,9 +198,17 @@ fn conversation(s: State, paint: Paint, mut v: ui.View<Msg>) {
     })
     let tall: ui.Sizing = .Fixed(paint.size + 24.0)
     let wide: ui.Sizing = .Fixed(paint.size * 3.0 + 28.0)
+    if !s.screen.given.is_empty() {
+        v.row("given", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.text_box("names", "Goes with your next message: ${std.text.join(s.screen.given, ", ")}", .Fill, .Hug, note)
+            v.button_box("back", "Remove", .Fixed(paint.size * 5.0 + 12.0), tall, small, .TakeBack)
+        }
+    }
     v.row("entry", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         v.text_field("say", "Message Claude", s.field, ui.FieldSpec { h: tall, style: entry }) { move change => .Typed(move change) }
         v.on_key(.Enter, ui.Mods {}, .Send)
+        // It may be a picture or a file, which the field itself can't take.
+        v.on_key(.Char { ch: 'v' }, ui.Mods { cmd: true }, .Paste)
         // A focused field takes this chord as its own redo unless it is claimed here.
         v.on_key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Undo)
         if s.screen.active() { v.button_box("stop", "Stop", wide, tall, small, .Stop) }

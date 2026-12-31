@@ -51,7 +51,19 @@ fn look(mut r: ui.app.Runner<ui.app.Main, widgets.Msg>, body: |mut ui.Scene<widg
     false
 }
 
-fn window(inbox: std.sync.Channel<str>) needs { ui.WindowHost, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
+/// The copied words, if any.
+fn copied(mut r: ui.app.Runner<ui.app.Main, widgets.Msg>) -> Option<str> needs { ui.WindowHost } {
+    let .Some(ix) = r.find_slot(ui.app.MAIN) else { return .None }
+    let taken = r.take_slot(ix)
+    if move taken is .Some(slot) {
+        let words = slot.sh.clipboard_read()
+        r.restore_slot(ix, move slot)
+        return words
+    }
+    .None
+}
+
+fn window(inbox: std.sync.Channel<str>) needs { ui.WindowHost, ui.desktop.Host, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
     let r = ui.app.Runner.open<ui.app.Main, widgets.Msg>()
     defer r.close()
     r.set_idle_wait_ms(16)
@@ -80,6 +92,15 @@ fn window(inbox: std.sync.Channel<str>) needs { ui.WindowHost, std.sys.Stdio, st
         if s.held is .Some(_) && !s.typing() { let _ = r.send(mut s, ui.app.MAIN, .Settle, widgets.on) }
         let room: (f32, f32) = (0.0, 0.0)
         let _ = look(mut r, { mut scene => if size_of(scene) is .Some(a) { room = (a.w, a.h) }; true })
+        if s.paste > 0 {
+            for _ in 0..s.paste { paste(mut s, copied(mut r)) }
+            s.paste = 0
+            let _ = r.send(mut s, ui.app.MAIN, .Redraw, widgets.on)
+        }
+        if s.choose.take() is .Some(why) { choose(mut s, why) }
+        let pasted: Vec<str> = []
+        for (id, event) in s.did { if event is .Key { name } && name == "ctrl+v" { pasted.push(id.clone()) } }
+        for id in pasted { if copied(mut r) is .Some(words) { s.did.push((id.clone(), .Typed { text: words.clone() })) } }
         if run_panels(mut panels, mut s, room) { let _ = r.send(mut s, ui.app.MAIN, .Redraw, widgets.on) }
         tell(mut s)
         let open = r.next(mut s, { _s, mut sh => sh.window(ui.app.MAIN, "Hemoglobin", 1200.0, 780.0) }, { _id, s, mut v => widgets.draw(s, mut v) }, widgets.on)
@@ -91,7 +112,7 @@ fn window(inbox: std.sync.Channel<str>) needs { ui.WindowHost, std.sys.Stdio, st
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks } {
+    provide { ui.WindowHost, ui.desktop.DesktopSys, std.sys.Host, std.tasks.PoolTasks } { provide { ui.desktop.Host.Live } {
         let inbox = std.sync.Channel.new<str>(0)
         scope {
             let reader = fork { read_core(inbox) }
@@ -100,5 +121,5 @@ pub fn main() -> u8 {
         }
         std.sync.Channel.release(move inbox)
         0
-    }
+    } }
 }

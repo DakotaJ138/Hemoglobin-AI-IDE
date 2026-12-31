@@ -179,18 +179,22 @@ pub fn picture_of(path: str, window: protocol.Area, area: Option<protocol.Area>)
         let from = (y.to_u64() * whole.w.to_u64() + x0.to_u64()) * 4
         pixels.push_bytes(whole.pixels[from..from + w.to_u64() * 4])
     }
-    let cut = image.Image { w, h, pixels: move pixels }
-    let longest = if w > h { w } else { h }
-    if longest > LOOK_PIXELS {
-        cut = image.resize(cut, small(w, longest), small(h, longest)) catch { _ => return .None }
-    }
-    let png = image.png_encode(cut) catch { _ => return .None }
+    as_png(image.Image { w, h, pixels: move pixels }, LOOK_PIXELS)
+}
+
+/// A picture as base64 PNG, at most `most` pixels along its longer side.
+fn as_png(picture: image.Image, most: u32) -> Option<str> {
+    let longest = if picture.w > picture.h { picture.w } else { picture.h }
+    let png = if longest > most {
+        let less = image.resize(picture, small(picture.w, longest, most), small(picture.h, longest, most)) catch { _ => return .None }
+        image.png_encode(less) catch { _ => return .None }
+    } else { image.png_encode(picture) catch { _ => return .None } }
     .Some(std.enc.base64_str(png.view_of(), .Standard))
 }
 
 const LOOK_PIXELS: u32 = 1000
 
-fn small(side: u32, longest: u32) -> u32 { let v = side * LOOK_PIXELS / longest; if v == 0 { 1 } else { v } }
+fn small(side: u32, longest: u32, most: u32) -> u32 { let v = (side.to_u64() * most.to_u64() / longest.to_u64()).to_u32(); if v == 0 { 1 } else { v } }
 
 fn pixel(at: f32, scale: f32, most: u32) -> u32 {
     let v = at * scale

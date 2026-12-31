@@ -26,6 +26,7 @@ pub fn main() -> u8 {
         s.screen.take(.StepStarted("Notes on the left"))
         s.screen.take(.Partial("I'm adding a notes panel on the left now, and "))
         s.field.set("and make the text bigger")
+        s.screen.take(.Given(["hill-sketch.png", "notes.txt"]))
         ok = shoot(s, mut w, mut sh, std.path.join(folder, "2-working.png")) && ok
         let batch = std.json.decode<workspace.Batch>(CHANGE) ?? return 3
         let next = s.screen.doc.apply(batch) ?? return 4

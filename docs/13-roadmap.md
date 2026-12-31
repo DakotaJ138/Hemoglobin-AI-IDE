@@ -42,7 +42,7 @@ Worker, tasks, evidence, Stop, pause and redirect, checkpoints, permissions, cod
 
 **First half built on 30 December 2026** ([details](evidence.md#phase-3-results)): the product runs in the window, can be handled, is updated as it is built, can be tuned and measured. It uses [one simple way for every product](08-live-preview.md#what-is-built) instead of a separate `scene2d` engine. Metrics and force views are panels made on request.
 
-**Second half:** knowledge records, input of images and files, products as programs of their own, installer. A physics library comes when a product needs one.
+**Second half built on 31 December 2026**, tested on Linux only: knowledge records, input of images and files, products as programs of their own. Left: the [Windows check](windows-check.md) and the installer. A physics library comes when a product needs one.
 
 ## Phase 4: Daily use
 

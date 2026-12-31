@@ -1,0 +1,190 @@
+/// What was decided and wanted, one short Markdown file for each. The files belong to the project
+/// and are shared with it; anyone may change them, so they are read anew each time.
+namespace knowledge
+
+@derive(Eq, Show, Copy)
+pub enum Status {
+    /// Claude's own conclusion about what the person wants, not confirmed yet.
+    Proposed
+    Accepted
+    /// Another record has taken its place.
+    Replaced
+}
+
+@derive(Eq, Show)
+pub struct Record {
+    pub id: str
+    pub kind: str
+    pub title: str
+    pub text: str
+    pub status: Status = .Accepted
+    /// Whether the person said it, rather than Claude concluding it.
+    pub from_person: bool = false
+    pub date: str = ""
+}
+
+@derive(Eq, Show)
+pub struct Refused { pub reason: str }
+
+/// The kinds, with what each is for. Those marked are given to every new session whole.
+pub fn kinds() -> Vec<(str, str, bool)> {
+    [
+        ("brief", "what the project is for, for whom, and what good means", true),
+        ("preference", "the person's taste and way of working", true),
+        ("principle", "a rule everything should keep to", true),
+        ("decision", "what was chosen and why, also what was rejected", false),
+        ("feature", "something planned or finished", false),
+        ("defect", "a problem, its cause and its fix", false),
+        ("reference", "a picture, sketch or document, and what it is for", false),
+    ]
+}
+
+/// More than this isn't one record.
+const MOST_TEXT: u64 = 4000
+/// How much every new session is told.
+const MOST_TOLD: u64 = 6000
+
+fn slug(text: str) -> str {
+    let out = ""
+    for c in std.text.ascii_lower_str(text).chars() {
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { out.push_char(c) } else if !out.is_empty() && !out.ends_with("-") { out.push("-") }
+        if out.len() >= 48 { break }
+    }
+    if out.ends_with("-") { out = "${out[0..out.len() - 1]}" }
+    out
+}
+
+/// Things that must not be written into files that get shared.
+fn secret_in(text: str) -> bool {
+    for mark in ["sk-ant-", "sk-proj-", "ghp_", "github_pat_", "AKIA", "-----BEGIN"] { if text.contains(mark) { return true } }
+    false
+}
+
+/// Makes a record from what Claude gives. Its id comes from its kind and title.
+pub fn record(kind: str, title: str, text: str, from_person: bool, date: str) -> Record fails { Refused } {
+    let known = false
+    let names: Vec<str> = []
+    for (name, _, _) in kinds() { if name == kind { known = true }; names.push(name.clone()) }
+    if !known { fail Refused { reason: "The kind must be one of ${std.text.join(names, ", ")}." } }
+    let name = slug(title)
+    if name.is_empty() { fail Refused { reason: "Give it a title of a few words, with at least one plain letter or digit." } }
+    if text.trim().is_empty() || text.len() > MOST_TEXT { fail Refused { reason: "Write 1 to $MOST_TEXT characters." } }
+    if secret_in(text) || secret_in(title) { fail Refused { reason: "That looks like a password or key, which doesn't belong in the project's files." } }
+    // What Claude thinks about taste or purpose counts once the person agrees.
+    let opinion = kind == "brief" || kind == "preference" || kind == "principle"
+    Record {
+        id: "$kind-$name", kind: kind.clone(), title: one_line(title), text: "${text.trim()}"
+        status: if opinion && !from_person { .Proposed } else { .Accepted }, from_person, date: date.clone()
+    }
+}
+
+fn one_line(text: str) -> str { "${text.replace("\n", " ").replace("\r", " ").trim()}" }
+
+pub fn Record.file(r: Record) -> str {
+    let status = match r.status { .Proposed => "proposed", .Accepted => "accepted", .Replaced => "replaced" }
+    "---\nkind: ${r.kind}\nstatus: $status\ndate: ${r.date}\nsource: ${if r.from_person { "person" } else { "claude" }}\n---\n# ${r.title}\n\n${r.text}\n"
+}
+
+/// Reads a record's file, also one that someone wrote or changed by hand.
+pub fn read(id: str, file: str) -> Record {
+    let r = Record { id: id.clone(), kind: id.split("-")[0].clone(), title: id.clone(), text: "" }
+    let inside = false
+    let body: Vec<str> = []
+    let lines = file.lines()
+    let titled = false
+    for i in 0..lines.len() {
+        let line = lines[i].clone()
+        if line == "---" && (i == 0 || inside) { inside = i == 0; continue }
+        if inside {
+            let parts = line.split(": ")
+            if parts.len() < 2 { continue }
+            let value: str = "${line[parts[0].len() + 2..line.len()].trim()}"
+            match parts[0] {
+                "kind" => r.kind = value,
+                "date" => r.date = value,
+                "source" => r.from_person = value == "person",
+                "status" => r.status = match value { "proposed" => .Proposed, "replaced" => .Replaced, _ => .Accepted },
+                _ => {},
+            }
+            continue
+        }
+        if !titled && line.starts_with("# ") { r.title = "${line[2..line.len()].trim()}"; titled = true; continue }
+        body.push(line)
+    }
+    r.text = "${std.text.join(body, "\n").trim()}"
+    r
+}
+
+/// The records of one project.
+pub struct Shelf { pub folder: str }
+
+fn Shelf.path(s: Shelf, id: str) -> str { std.path.join(s.folder, "$id.md") }
+
+/// All records, by id.
+pub fn Shelf.all(s: Shelf) -> Vec<Record> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for e in std.sys.Fs.list(s.folder) ?? [] { if e.name.ends_with(".md") { names.push("${e.name[0..e.name.len() - 3]}") } }
+    names.sort()
+    let out: Vec<Record> = []
+    for id in names { if (try std.sys.Fs.read_text(s.path(id))).ok() is .Some(text) { out.push(read(id, text)) } }
+    out
+}
+
+/// Saves a record. One it replaces stays, marked as replaced.
+pub fn Shelf.save(s: Shelf, r: Record, replaces: str) needs { std.sys.Fs } fails { Refused } {
+    if !replaces.is_empty() && replaces != r.id {
+        let there = false
+        for old in s.all() { if old.id == replaces { there = true; write(s, Record { status: .Replaced, text: "${old.text}\n\nReplaced by [${r.title}](${r.id}.md).", ..old.clone() })? } }
+        if !there { fail Refused { reason: "There is no record '$replaces'." } }
+    }
+    write(s, r)?
+}
+
+fn write(s: Shelf, r: Record) needs { std.sys.Fs } fails { Refused } {
+    try { std.sys.Fs.make_dir_all(s.folder)?; std.sys.write_text(s.path(r.id), r.file())? } catch { std.sys.IoError { path, kind } => fail Refused { reason: "It could not be saved: $path: $kind" } }
+}
+
+/// Takes a record away for good.
+pub fn Shelf.remove(s: Shelf, id: str) needs { std.sys.Fs } fails { Refused } {
+    for r in s.all() {
+        if r.id == id { std.sys.Fs.remove(s.path(id)) catch { std.sys.IoError { path, kind } => fail Refused { reason: "$path: $kind" } }; return }
+    }
+    fail Refused { reason: "There is no record '$id'." }
+}
+
+/// What a new session is told: purpose and taste whole, the rest by name.
+pub fn told(all: Vec<Record>) -> str {
+    let whole = ""
+    let names = ""
+    for (kind, _, always) in kinds() {
+        for r in all {
+            if r.kind != kind || r.status == .Replaced { continue }
+            let mark = if r.status == .Proposed { " (your guess, not confirmed)" } else { "" }
+            let line = "- ${r.title}$mark: ${one_line(r.text)}\n"
+            if always && whole.len() + line.len() < MOST_TOLD { whole.push(line) } else { names.push("- ${r.id}: ${r.title}$mark\n") }
+        }
+    }
+    if names.len() > MOST_TOLD { names = "${names[0..names.floor_char_boundary(MOST_TOLD)]}\n- and more; use knowledge_find\n" }
+    "$whole${if names.is_empty() { "" } else { "Also on record, to read with knowledge_find:\n$names" }}"
+}
+
+/// How well words fit a text: the number of different ones in it, whatever their case.
+pub fn fit(words: Vec<str>, text: str) -> u64 {
+    let where_in = std.text.ascii_lower_str(text)
+    let n: u64 = 0
+    for w in words { if where_in.contains(w) { n += 1 } }
+    n
+}
+
+/// The words of a search, without the shortest.
+pub fn words_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let now = ""
+    for c in "${std.text.ascii_lower_str(text)} ".chars() {
+        if c == ' ' || c == ',' || c == '.' || c == '?' || c == '!' || c == '"' || c == '\n' {
+            if now.len() > 2 && !out.contains(now) { out.push(now.clone()) }
+            now = ""
+        } else { now.push_char(c) }
+    }
+    out
+}

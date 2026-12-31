@@ -1,0 +1,5 @@
+/// What the project knows about itself, in files a person can read.
+Package {
+    name: "knowledge"
+    version: "0.1.0"
+}

@@ -122,3 +122,7 @@ Run on 30 December 2026 with the real Claude Code, the stand-in and the car in `
 | A version that doesn't build leaves the last good one running; the next good one goes on from its state | Passed | Not run yet |
 | Time in the game runs like real time | 29 s in the game in 28.4 s, drawing on the processor | Not run yet |
 | A graph follows the force on the springs | Passed | Not run yet |
+| A preference is saved and is known to a later session (31 December) | Passed | Not run yet |
+| A picture given by the user reaches Claude with the next message (31 December) | Passed with the stand-in | Not run yet |
+| Pasting pictures and files, choosing a file | Blood doesn't support this on Linux; text pasting passed | Not run yet |
+| The car becomes a program of its own, is grabbed, dropped and driven, and saves its state (31 December) | Passed in a real window with simulated input | Not run yet |
